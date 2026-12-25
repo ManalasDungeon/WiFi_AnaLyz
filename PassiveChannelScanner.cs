@@ -240,6 +240,8 @@ namespace WifiAnalyzerPro
         /// EAPOL-Key-kehyksen kryptografisia kenttiä (nonce, MIC, Key Data) ei parsita.
         /// </summary>
         public event Action<string, string> EapolFrameDetected;
+        /// <summary>Uusi yhteys: (kohteen IP, lähettäjän MAC).</summary>
+        public event Action<string, string> RemoteConnection;
 
         private void HandleDataFrame(byte[] data, int off, int subtype, byte fc1)
         {
@@ -298,6 +300,9 @@ namespace WifiAnalyzerPro
         private void AnalyzeIp(byte[] data, int payloadOff, string srcMac, string bssid)
         {
             if (payloadOff + 20 > data.Length) return;
+
+            if (IpPacket.TryGetNewConnection(data, payloadOff, out string remoteIp))
+                RemoteConnection?.Invoke(remoteIp, srcMac);
 
             // DNS
             string dns = HiddenNodeTracker.TryParseDnsQuery(data, payloadOff);

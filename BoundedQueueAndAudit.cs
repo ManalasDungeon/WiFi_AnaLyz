@@ -113,7 +113,7 @@ namespace WifiAnalyzerPro
     ///   4) Auto-expire: voidaan konfiguroida automaattinen vanheneminen
     ///
     /// Integrointi:
-    ///   WifiAnalyzerEngine.TryBlock() → _blockAudit.Record(mac, reason, sev, confirmed)
+    ///   BlockEnforcer.TryBlock() → _blockAudit.Record(mac, reason, sev, confirmed)
     ///   Dashboard → GET /api/blocks → BlockAuditLog.GetRecent()
     ///   Dashboard → POST /api/blocks/{id}/rollback → BlockAuditLog.Rollback(id, routerContainment)
     /// </summary>

@@ -78,19 +78,19 @@ namespace WifiAnalyzerPro.Tests
         [Fact]
         public void Wpa3IsRecognized()
         {
-            Assert.Equal("WPA3", WifiAnalyzerEngine.MapAuthAlgorithm(AuthenticationAlgorithm.WPA3_SAE));
-            Assert.Equal("OWE",  WifiAnalyzerEngine.MapAuthAlgorithm(AuthenticationAlgorithm.OWE));
-            Assert.Equal("WPA2", WifiAnalyzerEngine.MapAuthAlgorithm(AuthenticationAlgorithm.RSNA_PSK));
+            Assert.Equal("WPA3", AccessPointTracker.MapAuthAlgorithm(AuthenticationAlgorithm.WPA3_SAE));
+            Assert.Equal("OWE",  AccessPointTracker.MapAuthAlgorithm(AuthenticationAlgorithm.OWE));
+            Assert.Equal("WPA2", AccessPointTracker.MapAuthAlgorithm(AuthenticationAlgorithm.RSNA_PSK));
         }
 
         [Fact]
         public void TrafficDelta_CountsOnlyNewBytes()
         {
             var b = new ConcurrentDictionary<string, long>();
-            Assert.Equal(100L, WifiAnalyzerEngine.TrafficDelta(b, "x", 100));
-            Assert.Equal(0L,   WifiAnalyzerEngine.TrafficDelta(b, "x", 100));
-            Assert.Equal(50L,  WifiAnalyzerEngine.TrafficDelta(b, "x", 150));
-            Assert.Equal(10L,  WifiAnalyzerEngine.TrafficDelta(b, "x", 10)); // laskuri nollattiin
+            Assert.Equal(100L, AccessPointTracker.TrafficDelta(b, "x", 100));
+            Assert.Equal(0L,   AccessPointTracker.TrafficDelta(b, "x", 100));
+            Assert.Equal(50L,  AccessPointTracker.TrafficDelta(b, "x", 150));
+            Assert.Equal(10L,  AccessPointTracker.TrafficDelta(b, "x", 10)); // laskuri nollattiin
         }
 
         [Theory]

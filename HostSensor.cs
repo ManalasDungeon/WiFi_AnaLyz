@@ -59,6 +59,7 @@ namespace WifiAnalyzerPro
         public event Action<RogueDhcpAlert>                RogueDhcpDetected    { add { } remove { } }
         public event Action<string, string, byte[], int>   ProbeRequestDetected { add { } remove { } }
         public event Action<string, string>                EapolFrameDetected   { add { } remove { } }
+        public event Action<string, string>                RemoteConnection;
 
         // ── HostSensor-spesifinen metatapahtuma ────────────────────
 
@@ -720,6 +721,11 @@ namespace WifiAnalyzerPro
             if ((etherType != 0x0800 && etherType != 0x86DD) ||
                 payloadOffset + 20 > data.Length)
                 return;
+
+            if (IpPacket.TryGetNewConnection(data, payloadOffset, out string remoteIp))
+
+                RemoteConnection?.Invoke(remoteIp, srcMac);
+
 
             string dns =
                 HiddenNodeTracker.TryParseDnsQuery(

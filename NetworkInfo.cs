@@ -68,6 +68,23 @@ namespace WifiAnalyzerPro
                    (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
         }
 
+        /// <summary>Onko osoite julkisessa internetissä. Muita ei koskaan lähetetä ulkoisille palveluille.</summary>
+        public static bool IsPublicIp(string text)
+        {
+            if (!IPAddress.TryParse(text, out var a)) return false;
+            if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4();
+            byte[] b = a.GetAddressBytes();
+            if (a.AddressFamily == AddressFamily.InterNetworkV6)
+                return (b[0] & 0xE0) == 0x20 &&                                        // 2000::/3
+                       !(b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8); // dokumentaatio
+            return !(IsPrivateIpv4(a.ToString()) || b[0] == 0 || b[0] == 127 || b[0] >= 224 ||
+                     (b[0] == 100 && b[1] >= 64 && b[1] <= 127) ||                     // operaattorin NAT
+                     (b[0] == 192 && b[1] == 0 && b[2] is 0 or 2) ||
+                     (b[0] == 198 && b[1] is 18 or 19) ||
+                     (b[0] == 198 && b[1] == 51 && b[2] == 100) ||
+                     (b[0] == 203 && b[1] == 0 && b[2] == 113));
+        }
+
         // Yleisimmät kaksiosaiset päätteet. Ei täydellinen Public Suffix List.
         private static readonly HashSet<string> TwoPartSuffixes = new(StringComparer.OrdinalIgnoreCase)
         {

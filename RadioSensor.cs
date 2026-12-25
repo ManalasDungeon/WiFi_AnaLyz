@@ -46,6 +46,7 @@ namespace WifiAnalyzerPro
         public event Action<RogueDhcpAlert>                RogueDhcpDetected;
         public event Action<string, string, byte[], int>   ProbeRequestDetected;
         public event Action<string, string>                EapolFrameDetected;
+        public event Action<string, string>                RemoteConnection;
 
         // ── Lifecycle ─────────────────────────────────────────────
 
@@ -107,6 +108,7 @@ namespace WifiAnalyzerPro
             _scanner.RogueDhcpDetected    += a   => RogueDhcpDetected?.Invoke(a);
             _scanner.ProbeRequestDetected += (m, s, d, o) => ProbeRequestDetected?.Invoke(m, s, d, o);
             _scanner.EapolFrameDetected   += (c, b) => EapolFrameDetected?.Invoke(c, b);
+            _scanner.RemoteConnection     += (i, m) => RemoteConnection?.Invoke(i, m);
         }
 
         public void Dispose()

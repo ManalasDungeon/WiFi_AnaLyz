@@ -42,6 +42,7 @@ namespace WifiAnalyzerPro
         public event Action<RogueDhcpAlert>                RogueDhcpDetected;
         public event Action<string, string, byte[], int>   ProbeRequestDetected;
         public event Action<string, string>                EapolFrameDetected;
+        public event Action<string, string>                RemoteConnection;
 
         /// <summary>Laukaistaan kun jonkin sensorin tila muuttuu.</summary>
         public event Action<ISensorSource> SensorStatusChanged;
@@ -158,6 +159,7 @@ namespace WifiAnalyzerPro
             s.RogueDhcpDetected    += a       => RogueDhcpDetected?.Invoke(a);
             s.ProbeRequestDetected += (m,n,d,o) => ProbeRequestDetected?.Invoke(m, n, d, o);
             s.EapolFrameDetected   += (c,b)   => EapolFrameDetected?.Invoke(c, b);
+            s.RemoteConnection     += (i,m)   => RemoteConnection?.Invoke(i, m);
         }
 
         public void Dispose()
