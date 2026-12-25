@@ -73,6 +73,19 @@ namespace WifiAnalyzerPro
             }
         }
 
+        /// <summary>
+        /// Tukiaseman valmistaja. Reititin johtaa lisäverkkojen osoitteet omastaan asettamalla
+        /// "locally administered" -bitin (D8:.. → DA:..), joten haku tehdään tarvittaessa ilman sitä.
+        /// Puhelimien satunnaisosoitteille tämä antaisi väärän valmistajan.
+        /// </summary>
+        public string LookupAccessPoint(string bssid)
+        {
+            string vendor = Lookup(bssid);
+            if (vendor != "Unknown" || !AlertManager.IsMacRandomized(bssid)) return vendor;
+            int first = Convert.ToInt32(bssid.Substring(0, 2), 16) & ~0x02;
+            return Lookup(first.ToString("X2") + bssid.Substring(2));
+        }
+
         public string Lookup(string bssid)
         {
             if (string.IsNullOrWhiteSpace(bssid)) return "Unknown";

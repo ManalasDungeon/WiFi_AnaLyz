@@ -32,6 +32,26 @@ namespace WifiAnalyzerPro
             catch (Exception ex) { AppLogger.Log($"[Export] WriteJs: {ex.Message}"); }
         }
 
+        public const string ChartFile = "wifi_chart.js";
+
+        /// <summary>Ohjelmaan upotettu Chart.js (MIT), jotta kaaviot toimivat ilman verkkoyhteyttä.</summary>
+        public static byte[] GetChartJs()
+        {
+            using var stream = typeof(ReportExporter).Assembly.GetManifestResourceStream(ChartFile);
+            if (stream == null) return Array.Empty<byte>();
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            return ms.ToArray();
+        }
+
+        public static string GetDashboardCssPublic() => GetDashboardCss();
+
+        /// <summary>Dashboardin sivu ajantasaisista tiedoista, ilman tiedostoa levyllä.</summary>
+        public static string BuildLivePage(DashboardData data)
+            => BuildHtml(data?.Networks ?? new List<AnalyzedAccessPoint>(),
+                         data?.RecentAlerts ?? new List<AlertEntry>(),
+                         data?.Timestamp ?? DateTime.Now, data?.BestChannel);
+
         /// <summary>Palauttaa dashboard JS:n merkkijonona — käytetään muistipalveluun.</summary>
         public static string GetDashboardJsPublic() => GetDashboardJs();
 
@@ -123,6 +143,15 @@ namespace WifiAnalyzerPro
             try { WriteFileSafe(Path.Combine(dir, "wifi_report.js"), GetDashboardJs()); }
             catch (Exception ex) { AppLogger.Log($"[HTML] JS: {ex.Message}"); }
 
+            try
+            {
+                string chart = Path.Combine(dir, ChartFile);
+                byte[] js    = GetChartJs();
+                if (js.Length > 0 && (!File.Exists(chart) || new FileInfo(chart).Length != js.Length))
+                    File.WriteAllBytes(chart, js);
+            }
+            catch (Exception ex) { AppLogger.Log($"[HTML] Chart.js: {ex.Message}"); }
+
             try { WriteFileSafe(Path.Combine(dir, "wifi_report.html"), BuildHtml(aps, alerts, now, bestCh)); }
             catch (Exception ex) { AppLogger.Log($"[HTML] HTML: {ex.Message}"); }
         }
@@ -158,7 +187,7 @@ namespace WifiAnalyzerPro
             sb.AppendLine("<title>Wi-Fi Analyzer Pro</title>");
             // Ulkoiset tiedostot — ei inline CSS/JS-stringejä C#:ssa
             sb.AppendLine("<link rel='stylesheet' href='wifi_report.css'>");
-            sb.AppendLine("<script src='https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js'></script>");
+            sb.AppendLine("<script src='" + ChartFile + "'></script>");
             sb.AppendLine("</head><body>");
 
             // Header
@@ -501,6 +530,7 @@ canvas.spark{display:block}
 .alert-row{background:#140d10;border-left:3px solid var(--error);
            padding:7px 12px;margin:5px 0;border-radius:6px;font-size:.82em;display:flex;gap:8px;align-items:baseline}
 .alert-row.tEvilTwin{border-color:#dc2626}.alert-row.tWeakSignal{border-color:var(--warn)}
+.alert-row.tNewDevice{border-color:var(--accent)}
 .alert-row.tNewAP{border-color:var(--success)}.alert-row.tRoaming{border-color:var(--accent)}
 .alert-ts{color:var(--muted);font-size:.8em;white-space:nowrap}
 .alert-type{font-weight:700;color:#fca5a5;min-width:90px}
@@ -726,7 +756,7 @@ body.light .card{box-shadow:0 1px 4px rgba(0,0,0,.08)}
 (function(){
 'use strict';
 var ge=function(id){return document.getElementById(id);};
-// Ilman verkkoyhteyttä Chart.js ei lataudu CDN:stä. Muu näkymä toimii silti.
+// Jos kaaviokirjasto puuttuu, muu näkymä toimii silti.
 if(typeof Chart==='undefined'){
   window.Chart=function(el,cfg){this.data=(cfg&&cfg.data)||{labels:[],datasets:[{}]};this.options=(cfg&&cfg.options)||{};};
   window.Chart.prototype.update=function(){};window.Chart.prototype.destroy=function(){};
@@ -1141,6 +1171,13 @@ function updateForensicPanels(d){
   renderHoneypotPanel(d.HoneypotEvents||[]);
   renderTiPanel(d.ThreatIntelStatus||'', d.ThreatIntelHits||[]);
   renderSsidChangePanel(d.SsidChangeAlerts||[]);
+  // Nämä kortit eivät voi nähdä mitään ilman monitor-tilaa, joten tyhjä lista ei kerro turvallisuudesta
+  if(d.Coverage&&!d.Coverage.Has80211Management){
+    [['deauth-list',d.RecentDeauths],['eapol-list',d.EapolSummary],['honeypot-list',d.HoneypotEvents]].forEach(function(p){
+      var el=ge(p[0]);
+      if(el&&!(p[1]||[]).length)el.innerHTML='<div class=""sec-row muted"">Ei valvota: vaatii monitor-tilan (EnableMonitorMode)</div>';
+    });
+  }
 }
 
 // ── PCAP: vilkkuva piste + tiedostolista ──────────────────────

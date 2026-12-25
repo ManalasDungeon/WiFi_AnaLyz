@@ -2,6 +2,8 @@
 
 **Reaaliaikainen Wi-Fi-analysointi- ja tietoturvajärjestelmä Windowsille**
 
+[In English](README.md)
+
 [![Build and test](https://github.com/ManalasDungeon/WiFi_AnaLyz/actions/workflows/build.yml/badge.svg)](https://github.com/ManalasDungeon/WiFi_AnaLyz/actions/workflows/build.yml)
 ![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4?logo=windows)
@@ -29,7 +31,7 @@ WifiAnalyzerPro on Windows-komentorivisovellus joka yhdistää aktiivisen WLAN-s
 - **Deauth-myrskytunnistus** — liukuva 10 s ikkuna, broadcast-hälytys, reason code -sormenjälki (aireplay-ng, mdk3/4)
 - **PMF-ristikäyttö** — MFPR=1 + salaamaton kehys = varmennettu hyökkäys
 - **PMKID-keräilytunnistus** — behavioral: >3 AP / 60 s = hcxdumptool-malli (ei kryptografista parsintaa)
-- **DPI** — DNS-kyselyiden ja TLS SNI -nimien kaappaus avoimista verkoista
+- **DPI** — DNS-kyselyt ja TLS SNI -nimet tämän koneen liikenteestä (IPv4 ja IPv6) sekä avoimista verkoista
 
 ### 🧠 Behavioral IDS
 - **24 h baseline** per laite, 7 vrk ring buffer
@@ -37,13 +39,14 @@ WifiAnalyzerPro on Windows-komentorivisovellus joka yhdistää aktiivisen WLAN-s
 - **Automaattinen hälytys** Discord/Slack-webhookilla
 
 ### 🍯 Honeypot
-- **Probe Request -ansa** — passiivinen decoy-SSID-kuuntelu
+- **Probe Request -ansa** (monitor-tila) — passiivinen decoy-SSID-kuuntelu
 - **Valinnainen SoftAP** — Windows Hosted Network (netsh)
-- **Nolla väärää positiivista** — jokainen osuma on tahallinen
+- **Matala vakavuus oletuksena** — kysely yleisellä nimellä, kuten "Guest", ei yksin ole hyökkäys
 
 ### 🔍 Uhkatiedustelu (Threat Intelligence)
 - **AlienVault OTX** — tuntemattomien domainien automaattinen tarkistus
-- **AbuseIPDB** — IP-osoitteiden mainehaku
+- **VirusTotal** — verkkotunnusten maine
+- **AbuseIPDB, IPinfo, RIPEstat** — haut IP-osoitteille, kaappaus ei vielä syötä niille osoitteita
 - **L1-muisticache** 24 h TTL + rate limiter + in-flight deduplication
 - **Automaattinen eristys** — Malicious-löydös → RouterContainment → MAC-esto sekunnissa
 
@@ -64,28 +67,16 @@ WifiAnalyzerPro on Windows-komentorivisovellus joka yhdistää aktiivisen WLAN-s
 
 ### 🔬 Forensiikka
 - **Automaattinen PCAP** — käynnistyy Evil Twin / Deauth-hyökkäys / Honeypot -tilanteissa
-- **libpcap-muoto** — Wireshark avaa suoraan, linkkityyppi 127 (802.11 + radiotap)
+- **libpcap-muoto** — Wireshark avaa suoraan (Ethernet, monitor-tilassa 802.11 + radiotap)
 - **MAC-suodatus** — kaappaa vain laukaisijan liikenne
 
 ---
 
 ## Näyttökuva
 
-```
-╔════════════════════════════════════════════════════════════════════╗
-║ WifiAnalyzerPro v4.0  |  Ctrl+C lopettaa                          ║
-║ RSSI-skannaus [■□□] Passiivinen: 14 AP:ta | Web: localhost:8765   ║
-║ Paras 2.4 GHz: CH 11 (vapaa) | Häiriöindeksi: 4.2 | Ping: 12 ms  ║
-║────────────────────────────────────────────────────────────────────║
-║ SSID              CH  BAND   ████████  RSSI  Q INT   Vendor  Score║
-║ ►KotiVerkko        6  2.4G   ████████   -52  A  2.1  TP-Link  87.3║
-║  Vierasverkko      6  2.4G   ██████░░   -65  B  5.8  Asus     71.2║
-║  Naapuri_5G       36   5 G   ████░░░░   -72  C  0.0  Intel    64.8║
-║ [D] ARP löytyi 8 laitetta:                                         ║
-║    192.168.1.1      AA:BB:CC:11:22:33   [ARP]                      ║
-║    ↳ router.lan | TP-Link Technologies                             ║
-╚════════════════════════════════════════════════════════════════════╝
-```
+![Web-dashboard](docs/dashboard.png)
+
+*Web-dashboard esimerkkitiedoilla.*
 
 ---
 

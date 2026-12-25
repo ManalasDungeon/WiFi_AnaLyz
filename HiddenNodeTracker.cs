@@ -138,11 +138,8 @@ namespace WifiAnalyzerPro
             try
             {
                 // Etsi UDP-paketti (protocol 17) IP-kerroksesta
-                if (off + 20 > payload.Length) return null;
-                if (payload[off + 9] != 17) return null; // ei UDP
-
-                int ihl    = (payload[off] & 0x0F) * 4;
-                int udpOff = off + ihl;
+                if (!IpPacket.TryGetTransport(payload, off, out int proto, out int udpOff) ||
+                    proto != IpPacket.Udp) return null;
                 if (udpOff + 8 > payload.Length) return null;
 
                 ushort dstPort = (ushort)((payload[udpOff + 2] << 8) | payload[udpOff + 3]);
@@ -188,11 +185,8 @@ namespace WifiAnalyzerPro
         {
             try
             {
-                if (off + 20 > payload.Length) return null;
-                if (payload[off + 9] != 6) return null; // ei TCP
-
-                int ihl    = (payload[off] & 0x0F) * 4;
-                int tcpOff = off + ihl;
+                if (!IpPacket.TryGetTransport(payload, off, out int proto, out int tcpOff) ||
+                    proto != IpPacket.Tcp) return null;
                 if (tcpOff + 20 > payload.Length) return null;
 
                 ushort dstPort = (ushort)((payload[tcpOff + 2] << 8) | payload[tcpOff + 3]);

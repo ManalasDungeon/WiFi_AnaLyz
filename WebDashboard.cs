@@ -314,9 +314,16 @@ namespace WifiAnalyzerPro
                     case "/api/trust":       HandleTrust(ctx);   break;
                     case "/api/pcap":        HandlePcap(ctx);    break;
                     case "/metrics":         HandleMetrics(ctx); break;
-                    case "/wifi_report.css": HandleStaticFile(ctx, "wifi_report.css", "text/css"); break;
+                    case "/wifi_report.css": WriteResponse(ctx, ReportExporter.GetDashboardCssPublic(), "text/css; charset=utf-8"); break;
+                    case "/" + ReportExporter.ChartFile: HandleChartJs(ctx); break;
+                    case "/wifi_data.csv":   HandleStaticFile(ctx, "wifi_data.csv", "text/csv"); break;
+                    case "/":
+                    case "/wifi_report.html": HandleHtml(ctx); break;
                     case "/wifi_report.js":  HandleJsInMemory(ctx); break;
-                    default:                 HandleHtml(ctx);    break;
+                    default:
+                        ctx.Response.StatusCode = 404;
+                        WriteResponse(ctx, "404", "text/plain");
+                        break;
                 }
             }
             catch (Exception ex) { AppLogger.Log($"[Web] Request: {ex.Message}"); }
@@ -558,6 +565,16 @@ namespace WifiAnalyzerPro
 
         // ── wifi_report.js muistista — ei riippuvuutta levytiedostosta ──────
 
+        private static void HandleChartJs(HttpListenerContext ctx)
+        {
+            byte[] js = ReportExporter.GetChartJs();
+            ctx.Response.ContentType     = "application/javascript; charset=utf-8";
+            ctx.Response.ContentLength64 = js.Length;
+            ctx.Response.Headers["Cache-Control"] = "max-age=86400";
+            ctx.Response.OutputStream.Write(js, 0, js.Length);
+            ctx.Response.Close();
+        }
+
         private void HandleJsInMemory(HttpListenerContext ctx)
         {
             try
@@ -778,7 +795,8 @@ namespace WifiAnalyzerPro
             if (!_cfg.EnablePrometheusExport)
             {
                 ctx.Response.StatusCode = 404;
-                ctx.Response.Close();
+                WriteResponse(ctx, "Prometheus-vienti on pois päältä. Aseta EnablePrometheusExport = true.",
+                    "text/plain; charset=utf-8");
                 return;
             }
             var data = _lastData;
@@ -788,57 +806,14 @@ namespace WifiAnalyzerPro
             WriteResponse(ctx, text, "text/plain; version=0.0.4; charset=utf-8");
         }
 
+        /// <summary>
+        /// Sivu rakennetaan muistissa. Aiemmin se luettiin levyltä, jolloin käynnistyksessä
+        /// avautuva selain sai edellisen ajon (tai vanhemman ohjelmaversion) sivun.
+        /// </summary>
         private void HandleHtml(HttpListenerContext ctx)
         {
-            string dir  = string.IsNullOrWhiteSpace(_cfg.SaveDirectory) ? "." : _cfg.SaveDirectory;
-            string file = System.IO.Path.Combine(dir, "wifi_report.html");
-
-            if (System.IO.File.Exists(file))
-            {
-                try
-                {
-                    byte[] bytes = System.IO.File.ReadAllBytes(file);
-                    ctx.Response.ContentType     = "text/html; charset=utf-8";
-                    ctx.Response.ContentLength64 = bytes.Length;
-                    ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
-                    ctx.Response.Close();
-                    return;
-                }
-                catch (Exception ex) { AppLogger.Log($"[Web] HTML read: {ex.Message}"); }
-            }
-            WriteResponse(ctx, BuildStatusPage(), "text/html; charset=utf-8");
-        }
-
-        private string BuildStatusPage()
-        {
-            var data = _lastData;
-            return $@"<!DOCTYPE html><html lang='fi'><head><meta charset='UTF-8'>
-<meta http-equiv='refresh' content='10'><title>Wi-Fi Analyzer</title>
-<style>body{{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#0a0e1a;color:#e0e0e0;padding:20px}}
-h1{{color:#10b981}}table{{border-collapse:collapse;width:100%}}
-th{{background:#1a1a35;color:#3b82f6;padding:6px 8px;text-align:left}}
-td{{padding:5px 8px;border-bottom:1px solid #1a1a2e}}</style>
-<script src='https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js'></script>
-<script src='wifi_report.js'></script>
-</head><body>
-<h1>📡 Wi-Fi Analyzer Pro — {DateTime.Now:HH:mm:ss}</h1>
-<p style='color:#f59e0b'>wifi_report.html ei vielä generoitu — odota ensimmäistä skannausta tai paina E konsolissa.</p>
-<p style='color:#888;margin:8px 0 16px'>Sivu päivittyy 10 s välein. Täysi raportti: <a href='/' style='color:#3b82f6'>wifi_report.html</a></p>
-{(data == null ? "<p>Ei dataa vielä...</p>" : BuildSimpleTable(data))}
-</body></html>";
-        }
-
-        private static string BuildSimpleTable(DashboardData data)
-        {
-            var sb = new StringBuilder();
-            sb.AppendLine($"<p>AP-määrä: {data.Networks?.Count ?? 0} | Hälytykset: {data.AlertCount}</p>");
-            sb.AppendLine("<table><tr><th>SSID</th><th>RSSI</th><th>CH</th><th>Band</th><th>Turva</th><th>Score</th></tr>");
-            foreach (var ap in data.Networks ?? new List<AnalyzedAccessPoint>())
-                sb.AppendLine($"<tr><td>{WebUtility.HtmlEncode(ap.Ssid)}</td><td>{ap.Rssi} dBm</td>" +
-                              $"<td>{ap.Channel}</td><td>{ap.Band}</td>" +
-                              $"<td>{WebUtility.HtmlEncode(ap.Security ?? "?")}</td><td>{ap.Score:F1}</td></tr>");
-            sb.AppendLine("</table>");
-            return sb.ToString();
+            ctx.Response.Headers["Cache-Control"] = "no-store";
+            WriteResponse(ctx, ReportExporter.BuildLivePage(_lastData), "text/html; charset=utf-8");
         }
 
         private static void WriteResponse(HttpListenerContext ctx, string body, string ct)

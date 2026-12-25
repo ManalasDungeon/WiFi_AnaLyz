@@ -2,6 +2,8 @@
 
 **Real-time Wi-Fi analysis and security monitoring for Windows**
 
+[Suomeksi](README_FI.md)
+
 [![Build and test](https://github.com/ManalasDungeon/WiFi_AnaLyz/actions/workflows/build.yml/badge.svg)](https://github.com/ManalasDungeon/WiFi_AnaLyz/actions/workflows/build.yml)
 ![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4?logo=windows)
@@ -10,7 +12,7 @@
 
 ---
 
-WifiAnalyzerPro is a Windows console application that combines active WLAN scanning, passive 802.11 frame capture, and full-featured security analysis in one package. It works equally well for home use (network optimization) and enterprise environments (WIPS-level threat detection).
+WifiAnalyzerPro is a Windows console application with a live web dashboard. It scans nearby Wi-Fi networks, analyzes this computer's own traffic (DNS, TLS, ARP, DHCP, IPv6) and raises alerts on suspicious behaviour. With a monitor-mode adapter it also watches 802.11 management frames.
 
 ---
 
@@ -26,10 +28,10 @@ WifiAnalyzerPro is a Windows console application that combines active WLAN scann
 
 ### 🔒 Security Detection
 - **Evil Twin detection** — OUI comparison + security downgrade + PMF cross-check (3 confidence levels)
-- **Deauth storm detection** — sliding 10 s window, broadcast alert, reason code fingerprinting (aireplay-ng, mdk3/4)
+- **Deauth storm detection** (monitor mode) — sliding 10 s window, broadcast alert, reason code fingerprinting (aireplay-ng, mdk3/4)
 - **PMF cross-check** — MFPR=1 + unprotected frame = confirmed attack
-- **PMKID harvesting detection** — behavioral: >3 APs / 60 s matches hcxdumptool pattern (no cryptographic parsing)
-- **DPI** — DNS queries and TLS SNI names captured from open networks
+- **PMKID harvesting detection** (monitor mode) — behavioral: >3 APs / 60 s matches hcxdumptool pattern (no cryptographic parsing)
+- **DPI** — DNS queries and TLS SNI names from this computer's traffic (IPv4 and IPv6) and from open networks
 
 ### 🧠 Behavioral IDS
 - **24-hour baseline** per device, 7-day ring buffer
@@ -37,15 +39,16 @@ WifiAnalyzerPro is a Windows console application that combines active WLAN scann
 - **Automatic alerting** via Discord/Slack webhooks
 
 ### 🍯 Honeypot
-- **Probe Request trap** — passive decoy SSID monitoring
+- **Probe Request trap** (monitor mode) — passive decoy SSID monitoring
 - **Optional SoftAP** — Windows Hosted Network (netsh)
-- **Zero false positives** — every hit is intentional
+- **Low severity by default** — a probe for a common name such as "Guest" is not an attack by itself
 
 ### 🔍 Threat Intelligence
 - **AlienVault OTX** — automatic lookup for unknown domains
-- **AbuseIPDB** — IP address reputation check
+- **VirusTotal** — domain reputation
+- **AbuseIPDB, IPinfo, RIPEstat** — clients for IP addresses, not yet fed by the capture pipeline
 - **L1 memory cache** with 24 h TTL + rate limiter + in-flight deduplication
-- **Automatic containment** — Malicious result → RouterContainment → MAC block in seconds
+- **Automatic containment** — optional router MAC block (`EnforcementMode`); own devices and the gateway are never blocked
 
 ### 📋 Compliance Reporting
 - **PCI-DSS 4.0** — 6 rules (WEP ban, PMF enforcement, rogue AP, WPA3 adoption rate...)
@@ -64,28 +67,16 @@ WifiAnalyzerPro is a Windows console application that combines active WLAN scann
 
 ### 🔬 Forensics
 - **Automatic PCAP recording** — triggered by Evil Twin / Deauth attack / Honeypot events
-- **libpcap format** — opens directly in Wireshark, link type 127 (802.11 + radiotap)
+- **libpcap format** — opens directly in Wireshark (Ethernet, or 802.11 + radiotap in monitor mode)
 - **MAC filtering** — captures only the triggering device's traffic
 
 ---
 
 ## Screenshot
 
-```
-╔════════════════════════════════════════════════════════════════════╗
-║ WifiAnalyzerPro v4.0  |  Ctrl+C to quit                           ║
-║ RSSI scan [■□□]  Passive: 14 APs  |  Web: localhost:8765          ║
-║ Best 2.4 GHz: CH 11 (free)  |  Interference: 4.2  |  Ping: 12 ms ║
-║────────────────────────────────────────────────────────────────────║
-║ SSID              CH  BAND   ████████  RSSI  Q INT   Vendor  Score║
-║ ►HomeNetwork       6  2.4G   ████████   -52  A  2.1  TP-Link  87.3║
-║  GuestWifi         6  2.4G   ██████░░   -65  B  5.8  Asus     71.2║
-║  Neighbor_5G      36   5 G   ████░░░░   -72  C  0.0  Intel    64.8║
-║ [D] ARP found 8 devices:                                           ║
-║    192.168.1.1      AA:BB:CC:11:22:33   [ARP]                      ║
-║    ↳ router.lan | TP-Link Technologies                             ║
-╚════════════════════════════════════════════════════════════════════╝
-```
+![Web dashboard](docs/dashboard.png)
+
+*Web dashboard with example data. The user interface is in Finnish.*
 
 ---
 

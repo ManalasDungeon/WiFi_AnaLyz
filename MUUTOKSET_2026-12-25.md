@@ -44,3 +44,13 @@
 
 ## Testit
 `Tests/`: viisi GitHubista palautettua testitiedostoa sekä uudet `ReviewFixesTests.cs` ja `SecretProtectorTests.cs`.
+
+## Toinen kierros (ensimmäinen kokeilu oikealla sovittimella)
+- Dashboard rakennetaan muistissa. Selain sai aiemmin käynnistyksessä edellisen ajon vanhan sivun.
+- Chart.js 4 on upotettu ohjelmaan, joten kaaviot toimivat ilman verkkoyhteyttä.
+- DNS, TLS ja sormenjäljet luetaan myös IPv6-liikenteestä. Vajaasta ClientHellosta ei lasketa JA3/JA4:ää.
+- Heikosta signaalista hälytetään vain omasta yhteydestä, ei naapureiden verkoista.
+- Deauth-, EAPOL- ja honeypot-kortit kertovat, jos niitä ei valvota ilman monitor-tilaa.
+- Reitittimen lisäverkkojen valmistaja tunnistetaan. Pisteytys ei mene negatiiviseksi.
+- CSV-linkki toimii, ja Metrics kertoo, miten vienti otetaan käyttöön.
+- `--protect-config` kertoo selvästi, jos salaus epäonnistuu. Kaatumisen syy kirjataan lokiin.

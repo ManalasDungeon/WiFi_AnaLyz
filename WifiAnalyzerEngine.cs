@@ -1146,7 +1146,7 @@ namespace WifiAnalyzerPro
             if (_db == null) return firstThisSession;
             try
             {
-                string vendor = _oui.Lookup(bssid);
+                string vendor = _oui.LookupAccessPoint(bssid);
                 bool isNew = _db.UpsertDevice(bssid, vendor, "", ssid);
                 if (isNew)
                     _db.AddIncident("NewDevice", bssid, $"Uusi AP: '{ssid}' {bssid} ({vendor}) CH{channel}", 1);
@@ -1308,7 +1308,9 @@ namespace WifiAnalyzerPro
                     CheckEvilTwin(bssid, newSsid, now, pending);
 
                     bool wasWeak = _alerts.IsWeakSignal(bssid);
-                    if (!wasWeak && newRssi <= _cfg.RssiAlertThreshold)
+                    // Naapurien heikot verkot ovat normaaleja: vain oman yhteyden heikkeneminen on hälytys
+                    bool isOwnAp = string.Equals(bssid, ConnectedBssidSafe, StringComparison.OrdinalIgnoreCase);
+                    if (isOwnAp && !wasWeak && newRssi <= _cfg.RssiAlertThreshold)
                     {
                         _alerts.SetWeakSignal(bssid, true);
                         pending.Add(("WeakSignal", bssid,
@@ -1444,7 +1446,7 @@ namespace WifiAnalyzerPro
 
                 // KORJAUS: Yhteyden bonus 0.01 → 5.0, jotta yhdistetty AP pysyy listan kärjessä
                 // vaikka lähellä olisi marginaalisesti paremman signaalin AP.
-                double score = base_ - penalty + bandBonus + (isConn ? 5.0 : 0.0);
+                double score = Math.Max(0, base_ - penalty + bandBonus + (isConn ? 5.0 : 0.0));
 
                 list.Add(new AnalyzedAccessPoint
                 {
@@ -1453,7 +1455,7 @@ namespace WifiAnalyzerPro
                     Rssi  = snap.Rssi, Channel = ch,
                     Band  = band,
                     Phy   = snap.Phy, TrafficBytes = bytes,
-                    Vendor = _oui.Lookup(bssid), IsConnected = isConn,
+                    Vendor = _oui.LookupAccessPoint(bssid), IsConnected = isConn,
                     Security = sec ?? "?",
                     CoChannelCount = co, AdjacentOverlapCount = adj, InterferencePenalty = penalty,
                     SignalTrend  = sigStats?.Trend  ?? 0.0,

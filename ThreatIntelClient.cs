@@ -181,7 +181,9 @@ namespace WifiAnalyzerPro
 
             _status = _enabled
                 ? $"TI: aktiivinen — {string.Join(", ", active)}"
-                : "TI: pois käytöstä (aseta vähintään yksi API-avain)";
+                : cfg.EnableThreatIntel
+                    ? "TI: pois käytöstä (aseta vähintään yksi API-avain)"
+                    : "TI: pois käytöstä (EnableThreatIntel=false)";
         }
 
         // ── Julkinen API ──────────────────────────────────────────

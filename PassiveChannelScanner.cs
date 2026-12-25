@@ -147,8 +147,11 @@ namespace WifiAnalyzerPro
                 switch (etherType)
                 {
                     case 0x0806: TryHandleArp(data, off, srcMac); break;
-                    case 0x86DD: Ipv6PacketDetected?.Invoke(data, off, srcMac); break;
-                    case 0x0800: AnalyzeIpv4(data, off, srcMac, ""); break;
+                    case 0x86DD:
+                        Ipv6PacketDetected?.Invoke(data, off, srcMac);
+                        AnalyzeIp(data, off, srcMac, "");
+                        break;
+                    case 0x0800: AnalyzeIp(data, off, srcMac, ""); break;
                 }
             }
             catch (Exception ex) { AppLogger.Log($"[Passive] Ethernet: {ex.Message}"); }
@@ -281,23 +284,20 @@ namespace WifiAnalyzerPro
             if (etherType == 0x86DD)
             {
                 Ipv6PacketDetected?.Invoke(data, payloadOff, srcMac);
-                return;
             }
 
             // ── IPv4 (EtherType 0x0800) — vain avoimet verkot ──────────────
             bool isProtected = (fc1 & 0x40) != 0;
             if (isProtected) return;
             if (!_openNetworkBssids.ContainsKey(bssid)) return;
-            if (etherType != 0x0800) return;
+            if (etherType != 0x0800 && etherType != 0x86DD) return;
 
-            AnalyzeIpv4(data, payloadOff, srcMac, bssid);
+            AnalyzeIp(data, payloadOff, srcMac, bssid);
         }
 
-        private void AnalyzeIpv4(byte[] data, int payloadOff, string srcMac, string bssid)
+        private void AnalyzeIp(byte[] data, int payloadOff, string srcMac, string bssid)
         {
             if (payloadOff + 20 > data.Length) return;
-            byte ipVer = (byte)((data[payloadOff] >> 4) & 0xF);
-            if (ipVer != 4) return;
 
             // DNS
             string dns = HiddenNodeTracker.TryParseDnsQuery(data, payloadOff);
@@ -312,8 +312,8 @@ namespace WifiAnalyzerPro
             {
                 TlsSniDetected?.Invoke(sni, srcMac, bssid);
                 // JA3 + JA4: parsitaan TCP-hyötykuormasta suoraan
-                int tcpOff = TryGetTcpPayloadOffset(data, payloadOff);
-                if (tcpOff > 0 && tcpOff < data.Length)
+                int tcpOff = IpPacket.TcpPayloadOffset(data, payloadOff);
+                if (IpPacket.HasCompleteTlsRecord(data, tcpOff))
                 {
                     var ja3 = _ja3.TryExtractJA3(data, srcMac, tcpOff);
                     if (ja3 != null)
@@ -326,7 +326,7 @@ namespace WifiAnalyzerPro
             }
 
             // DHCP (UDP dst port 67/68)
-            TryHandleDhcp(data, payloadOff, srcMac);
+            if (data[payloadOff] >> 4 == 4) TryHandleDhcp(data, payloadOff, srcMac);
         }
 
         // ── ARP-parsinta ──────────────────────────────────────────────
@@ -444,17 +444,6 @@ namespace WifiAnalyzerPro
 
         private readonly JA3Fingerprinter _ja3 = new JA3Fingerprinter();
         private readonly JA4Fingerprinter _ja4 = new JA4Fingerprinter();
-
-        private static int TryGetTcpPayloadOffset(byte[] data, int ipOff)
-        {
-            if (ipOff + 20 > data.Length) return -1;
-            if (data[ipOff + 9] != 6) return -1; // proto != TCP
-            int ipHdrLen = (data[ipOff] & 0x0F) * 4;
-            int tcpOff = ipOff + ipHdrLen;
-            if (tcpOff + 20 > data.Length) return -1;
-            int tcpHdrLen = ((data[tcpOff + 12] >> 4) & 0xF) * 4;
-            return tcpOff + tcpHdrLen;
-        }
 
         // ── Beacon-parsinta (alkuperäinen + kyvykkyyslaajennus) ──────
 
