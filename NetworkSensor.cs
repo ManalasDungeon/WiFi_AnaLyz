@@ -45,7 +45,8 @@ namespace WifiAnalyzerPro
         public event Action<RogueDhcpAlert>                RogueDhcpDetected;
         public event Action<string, string, byte[], int>   ProbeRequestDetected { add { } remove { } }
         public event Action<string, string>                EapolFrameDetected   { add { } remove { } }
-        public event Action<string, string>                RemoteConnection     { add { } remove { } } // muiden laitteiden yhteyksiä ei tarkisteta
+        public event Action<string, string>                ServerNameSeen       { add { } remove { } }
+        public event Action<NewConnection>                 RemoteConnection     { add { } remove { } } // muiden laitteiden yhteyksiä ei tarkisteta
 
         // ── Tila ──────────────────────────────────────────────────
 

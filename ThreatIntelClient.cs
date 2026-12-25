@@ -48,6 +48,29 @@ namespace WifiAnalyzerPro
 
         public DateTime    Timestamp    { get; set; } = DateTime.Now;
 
+        // Tämän koneen yhteydestä
+        public string      ServerName   { get; set; }   // nimi, jolla yhteys otettiin
+        public string      ProcessName  { get; set; }   // ohjelma, joka avasi yhteyden
+
+        /// <summary>
+        /// Rajatapaus suuren pilvipalvelun osoitteessa. Samaa osoitetta käyttävät vuorollaan monet,
+        /// joten vanhat ilmoitukset kertovat vähän nykyisestä käyttäjästä.
+        /// </summary>
+        public bool        IsLowRisk    => Level == ThreatLevel.Suspicious && !IsTor && VtMalicious == 0 &&
+                                           System.Net.IPAddress.TryParse(Domain, out _) &&
+                                           (LargeClouds.Contains(BgpOriginAsn ?? "") || LargeClouds.Contains(Asn ?? ""));
+
+        private static readonly HashSet<string> LargeClouds = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "AS8075",                       // Microsoft
+            "AS15169", "AS396982",          // Google
+            "AS16509", "AS14618",           // Amazon
+            "AS13335",                      // Cloudflare
+            "AS20940", "AS16625",           // Akamai
+            "AS54113",                      // Fastly
+            "AS714",   "AS6185",            // Apple
+        };
+
         /// <summary>Jokin lähde jäi vastaamatta, joten tulosta ei säilytetä pitkään.</summary>
         [System.Text.Json.Serialization.JsonIgnore]
         public bool        IsPartial    { get; set; }
@@ -224,6 +247,8 @@ namespace WifiAnalyzerPro
         }
 
         public bool ChecksIpAddresses => _ipReputation;
+        /// <summary>Kaikki aloitetut haut ovat valmiit.</summary>
+        internal bool IsIdle => _inFlight.IsEmpty;
 
         /// <summary>
         /// Tarkistaa tämän koneen ottaman yhteyden kohdeosoitteen. Oletuksena pois päältä,

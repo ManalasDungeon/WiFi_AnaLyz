@@ -52,11 +52,10 @@ namespace WifiAnalyzerPro
 
         /// <summary>
         /// Tunnistaa uuden lähtevän yhteyden: TCP SYN tai QUIC (UDP 443).
-        /// Palauttaa kohteen IP-osoitteen.
         /// </summary>
-        public static bool TryGetNewConnection(byte[] data, int off, out string remoteIp)
+        public static bool TryGetNewConnection(byte[] data, int off, string sourceMac, out NewConnection connection)
         {
-            remoteIp = null;
+            connection = null;
             if (!TryGetTransport(data, off, out int protocol, out int t)) return false;
             bool isNew = protocol switch
             {
@@ -65,10 +64,15 @@ namespace WifiAnalyzerPro
                 _   => false
             };
             if (!isNew) return false;
-            remoteIp = new System.Net.IPAddress(data[off] >> 4 == 4
-                ? data.AsSpan(off + 16, 4) : data.AsSpan(off + 24, 16)).ToString();
+            connection = new NewConnection(DestinationIp(data, off), sourceMac,
+                (data[t] << 8) | data[t + 1], protocol == Udp);
             return true;
         }
+
+        /// <summary>Kohdeosoite paketista, jonka TryGetTransport on hyväksynyt.</summary>
+        public static string DestinationIp(byte[] data, int off)
+            => new System.Net.IPAddress(data[off] >> 4 == 4
+                ? data.AsSpan(off + 16, 4) : data.AsSpan(off + 24, 16)).ToString();
 
         /// <summary>TCP-hyötykuorman alku, tai -1.</summary>
         public static int TcpPayloadOffset(byte[] data, int ipOff)

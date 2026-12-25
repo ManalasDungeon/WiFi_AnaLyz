@@ -533,6 +533,7 @@ canvas.spark{display:block}
            padding:7px 12px;margin:5px 0;border-radius:6px;font-size:.82em;display:flex;gap:8px;align-items:baseline}
 .alert-row.tEvilTwin{border-color:#dc2626}.alert-row.tWeakSignal{border-color:var(--warn)}
 .alert-row.tNewDevice{border-color:var(--accent)}
+.alert-row.tThreatIntelLow{border-color:var(--warn)}.alert-row.tThreatIntelLow .alert-type{color:var(--warn)}
 .alert-row.tNewAP{border-color:var(--success)}.alert-row.tRoaming{border-color:var(--accent)}
 .alert-ts{color:var(--muted);font-size:.8em;white-space:nowrap}
 .alert-type{font-weight:700;color:#fca5a5;min-width:90px}
@@ -1269,7 +1270,7 @@ function renderTiPanel(status, hits){
   var badge=ge('ti-badge'); var list=ge('ti-list'); var st=ge('ti-status');
   if(st)st.textContent=status||'' ;
   var threats=(hits||[]).filter(function(h){return h.Level!=='Clean';});
-  if(badge){ badge.textContent=threats.length||''; badge.className='sec-badge '+(threats.length>0?'error':''); }
+  if(badge){ badge.textContent=threats.length||''; badge.className='sec-badge '+(threats.some(function(h){return !h.IsLowRisk;})?'error':''); }
   if(!list)return;
   if(!threats.length){ list.innerHTML='<div class=""sec-row muted"">Ei uhkia havaittu</div>'; return; }
   list.innerHTML=threats.slice(0,15).map(function(h){
@@ -1287,7 +1288,8 @@ function renderTiPanel(status, hits){
     if(h.AbuseScore>0)  x.push('<span style=""background:#be123c;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">Abuse '+h.AbuseScore+'%</span>');
     var hops='' ;
     if(h.Hops&&h.Hops.length){ hops='<div style=""font-size:.72em;color:#94a3b8;margin-top:2px"">'+h.Hops.map(function(hop){ var ms=hop.Ms<0?'*':(hop.Ms.toFixed(0)+'ms'); return hop.Ttl+'. '+enc(hop.Host||hop.Ip)+' '+ms; }).join(' &rarr; ')+'</div>'; }
-    d.innerHTML='<div>'+t+'  <b>'+enc(h.Level)+'</b>  '+enc(h.Domain||'')+'  <span style=""opacity:.6"">'+enc(h.Source||'')+'</span></div>'+
+    var lvl=h.Level==='Malicious'?'Haitallinen':h.IsLowRisk?'Matala riski':'Ep\u00e4ilytt\u00e4v\u00e4';
+    d.innerHTML='<div>'+t+'  <b>'+lvl+'</b>  '+(h.ProcessName?enc(h.ProcessName)+' &rarr; ':'')+enc(h.ServerName?h.ServerName+' ('+h.Domain+')':h.Domain||'')+'  <span style=""opacity:.6"">'+enc(h.Source||'')+'</span></div>'+
       (x.length?'<div style=""display:flex;flex-wrap:wrap;gap:3px;margin-top:2px"">'+x.join('')+'</div>':'' )+hops;
     return d.outerHTML;
   }).join(''  );

@@ -67,11 +67,12 @@ namespace WifiAnalyzerPro
             }
         }
 
-        public void Add(string type, string bssid, string message)
+        /// <param name="cooldownKey">Mitä toistoa vaimennetaan. Oletuksena laite.</param>
+        public void Add(string type, string bssid, string message, string cooldownKey = null)
         {
             lock (_suppressedLock)
                 if (_suppressedTypes.Contains(type ?? "")) return;
-            if (!ShouldAlert(type, bssid)) return;
+            if (!ShouldAlert(type, cooldownKey ?? bssid)) return;
 
             var entry = new AlertEntry { Time = DateTime.Now, Type = type, Bssid = bssid, Message = message };
 
