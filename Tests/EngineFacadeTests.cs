@@ -115,6 +115,7 @@ namespace WifiAnalyzerPro.Tests
             var d = Dashboard(e);
             Assert.True(d.ActiveAttackLevel >= 1);
             Assert.NotEmpty(d.AttackSummary);
+            Assert.NotEmpty(d.RecentDeauths); // hälytys tyhjensi aiemmin myös näytettävän listan
         }
 
         [Fact]

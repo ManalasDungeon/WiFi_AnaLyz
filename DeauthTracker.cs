@@ -29,6 +29,8 @@ namespace WifiAnalyzerPro
         // Avain = BSSID (lähettäjä)
         private readonly ConcurrentDictionary<string, Queue<DeauthEvent>> _byBssid =
             new(StringComparer.OrdinalIgnoreCase);
+        // Näytettävä lista erikseen: hälytys tyhjentää _byBssid-jonot
+        private readonly BoundedQueue<DeauthEvent> _recent = new(200);
 
         // Broadcast-erityisseuranta: broadcast voi kohdistua useaan AP:hen
         private readonly ConcurrentDictionary<string, int> _broadcastCount =
@@ -70,6 +72,7 @@ namespace WifiAnalyzerPro
                     _byBssid[evt.SenderBssid] = q;
                 }
                 q.Enqueue(evt);
+                _recent.Enqueue(evt);
 
                 if (evt.IsBroadcast)
                     _broadcastCount.AddOrUpdate(evt.SenderBssid, 1, (_, c) => c + 1);
@@ -180,13 +183,8 @@ namespace WifiAnalyzerPro
         public List<DeauthEvent> GetRecentEvents(int maxSeconds = 60)
         {
             var cutoff = DateTime.Now.AddSeconds(-maxSeconds);
-            var result = new List<DeauthEvent>();
-            lock (_lock)
-            {
-                foreach (var q in _byBssid.Values)
-                    result.AddRange(q.Where(e => e.Time >= cutoff));
-            }
-            return result.OrderByDescending(e => e.Time).Take(50).ToList();
+            return _recent.ToArray().Where(e => e.Time >= cutoff)
+                          .OrderByDescending(e => e.Time).Take(50).ToList();
         }
 
         public int TotalEventCount
