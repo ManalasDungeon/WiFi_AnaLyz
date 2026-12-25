@@ -180,18 +180,19 @@ namespace WifiAnalyzerPro
         public string GetScanStatusLine(bool withSpinner) => _scan.GetScanStatusLine(withSpinner);
         public void   ForceScan() => _scan.ForceScan();
 
-        /// <summary>Käynnistää manuaalisen PCAP-nauhoituksen dashboardin napista.</summary>
-        public void StartManualPcap(string reason = "Manual")
+        /// <summary>Käynnistää manuaalisen PCAP-nauhoituksen dashboardin napista. Palauttaa false, jos nauhoitus ei ole käytössä.</summary>
+        public bool StartManualPcap(string reason = "Manual")
         {
             if (_pcapRecorder == null)
             {
                 AppLogger.Log("[PCAP] EnableAutoCapture ei ole päällä — nauhoitus ei onnistu");
-                return;
+                return false;
             }
             // Ethernet-kehyksissä ei ole BSSID:tä, joten nauhoitetaan kaikki oma liikenne
             string bssid = CaptureLinkType == 1 ? null : _apTracker.ConnectedBssidSafe;
             AppLogger.Log($"[PCAP] Manuaalinen nauhoitus käynnistetty: {reason}");
             _capture.TriggerPcap(bssid, reason);
+            return true;
         }
 
         // ── Tukiasemat ────────────────────────────────────────────

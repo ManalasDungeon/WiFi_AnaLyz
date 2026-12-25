@@ -43,7 +43,8 @@ namespace WifiAnalyzerPro
 
         private async Task MeasureLoopAsync(string gateway, CancellationToken ct)
         {
-            int tick = 1;
+            int tick = _dlEveryTick - 1; // ensimmäinen mittaus puolen minuutin kuluttua käynnistyksestä
+            double lastThroughput = 0;
             while (!ct.IsCancellationRequested)
             {
                 try
@@ -56,13 +57,14 @@ namespace WifiAnalyzerPro
                     {
                         _status    = "Nopeusmittaus käynnissä...";
                         throughput = await MeasureThroughputAsync(_testUrl, ct).ConfigureAwait(false);
+                        lastThroughput = throughput;
                         _status    = $"Ping {gateway}: {pingMs:F0} ms | DL: {throughput:F0} KB/s";
                     }
 
                     var sample = new SpeedSample
                         { Time = DateTime.Now, PingMs = pingMs, ThroughputKBs = throughput, Gateway = gateway };
                     _samples.Enqueue(sample);
-                    _latestSample = sample;
+                    _latestSample = Display(sample, lastThroughput);
 
                     // KORJAUS: ConcurrentQueue.Count on O(n); aiempi `while (_samples.Count > MaxSamples)`
                     // teki O(n²) työn per push. Snapshottaa kerran ja dequeue ylimäärä.
@@ -78,6 +80,12 @@ namespace WifiAnalyzerPro
                 catch (OperationCanceledException) { break; }
             }
         }
+
+        /// <summary>Pingataan useammin kuin mitataan nopeutta, joten näytetään viimeisin mitattu nopeus.</summary>
+        internal static SpeedSample Display(SpeedSample sample, double lastThroughput) => new()
+        {
+            Time = sample.Time, PingMs = sample.PingMs, Gateway = sample.Gateway, ThroughputKBs = lastThroughput
+        };
 
         private static async Task<double> MeasurePingAsync(string host, CancellationToken ct)
         {
