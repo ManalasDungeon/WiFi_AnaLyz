@@ -212,4 +212,52 @@ namespace WifiAnalyzerPro.Tests
         public void WithoutRouter_BlockIsNotRecordedAsDone()
             => Assert.False(Assert.Single(Block(EnforcementMode.Enforce, "02:00:00:00:00:99")).Confirmed);
     }
+
+    public class ServiceNameTests
+    {
+        [Theory]
+        [InlineData("dns.msftncsi.com", "Microsoft")]
+        [InlineData("c-ring.msedge.net", "Microsoft")]
+        [InlineData("nimbus.bitdefender.net", "Bitdefender")]
+        [InlineData("teams.microsoft.com", "Teams")]
+        [InlineData("fe2.update.microsoft.com", "Windows Update")]
+        [InlineData("drive.google.com", "Google Drive")]
+        [InlineData("cdn.azureedge.net", "Azure")]
+        [InlineData("notgoogle.com", null)]
+        [InlineData("steam.huijaus.example", null)]
+        [InlineData("microsoft.com.huijaus.example", null)]
+        public void MostSpecificDomainWins(string domain, string expected)
+            => Assert.Equal(expected, new DpiAnalyzer().Analyze(domain).ServiceName);
+    }
+
+    public class SpeedMonitorTests
+    {
+        /// <summary>Nopeus näkyi vain puoli minuuttia viidestä, koska seuraava ping korvasi sen nollalla.</summary>
+        [Fact]
+        public void PingOnlyRound_KeepsLastMeasuredSpeed()
+        {
+            var s = SpeedMonitor.Display(new SpeedSample { PingMs = 6, ThroughputKBs = 0, Gateway = "192.168.1.1" }, 8400);
+            Assert.Equal(8400, s.ThroughputKBs, 0);
+            Assert.Equal(6, s.PingMs, 0);
+        }
+    }
+
+    public class DashboardButtonTests
+    {
+        /// <summary>Skripti on funktion sisällä, joten napit eivät toimi, ellei niiden funktiota julkaista.</summary>
+        [Fact]
+        public void EveryOnclickFunction_IsPublished()
+        {
+            string js   = ReportExporter.GetDashboardJsPublic();
+            string html = ReportExporter.BuildLivePage(new DashboardData());
+            int at = js.IndexOf("Object.assign(window,{", StringComparison.Ordinal);
+            Assert.True(at > 0);
+            var published = js[(at + 22)..js.IndexOf('}', at)].Split(',').Select(x => x.Trim()).ToHashSet();
+            var used = System.Text.RegularExpressions.Regex.Matches(html + js, @"onclick=\\?[""'](?:if\([^)]*\))?(\w+)\(")
+                .Select(m => m.Groups[1].Value).Distinct().ToList();
+            Assert.Contains("openSettings", used);
+            Assert.Contains("scanDevice", used);
+            Assert.Empty(used.Where(f => !published.Contains(f)));
+        }
+    }
 }

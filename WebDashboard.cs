@@ -29,7 +29,7 @@ namespace WifiAnalyzerPro
         // Callback laitteen merkitsemiseen luotetuksi
         public Action<string, bool> OnTrustDevice { get; set; }
         // Callback manuaalisen PCAP-nauhoituksen käynnistämiseen
-        public Action<string> OnStartPcap { get; set; }
+        public Func<string, bool> OnStartPcap { get; set; }
 
         private readonly Func<DashboardData> _dataProvider;
         private HttpListener _listener;
@@ -778,14 +778,13 @@ namespace WifiAnalyzerPro
                     <System.Collections.Generic.Dictionary<string, string>>(body);
                 string reason = req?.GetValueOrDefault("reason") ?? "Manual";
 
-                if (OnStartPcap != null)
+                if (OnStartPcap?.Invoke(reason) == true)
                 {
-                    OnStartPcap(reason);
                     SendJson(ctx, JsonSerializer.Serialize(new { status = "ok", message = $"PCAP-nauhoitus käynnistetty ({reason})" }));
                 }
                 else
                 {
-                    SendJson(ctx, "{\"error\":\"EnableAutoCapture ei ole päällä\"}", 503);
+                    SendJson(ctx, "{\"error\":\"Nauhoitus ei ole käytössä. Ota Automaattinen PCAP käyttöön asetuksissa ja käynnistä ohjelma uudelleen.\"}", 503);
                 }
             }
             catch (Exception ex)
