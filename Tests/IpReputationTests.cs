@@ -34,12 +34,16 @@ namespace WifiAnalyzerPro.Tests
             => new() { EnableThreatIntel = true, EnableIpReputation = ip, AbuseIpDbApiKey = abuse,
                        VirusTotalApiKey = vt, IpInfoApiKey = info, OtxApiKey = otx, EnableTraceroute = false };
 
+        /// <summary>Kiinteä odotus kaatui satunnaisesti hitaalla testikoneella.</summary>
+        private static void WaitUntilDone(ThreatIntelClient ti)
+            => Assert.True(SpinWait.SpinUntil(() => ti.IsIdle, TimeSpan.FromSeconds(30)), "haku ei valmistunut");
+
         private static List<ThreatIntelResult> Run(WifiConfig cfg, FakeNet net, params string[] ips)
         {
             var hits = new List<ThreatIntelResult>();
             using var ti = new ThreatIntelClient(cfg, net);
             foreach (var ip in ips) ti.EnqueueIpLookup(ip, r => { lock (hits) hits.Add(r); });
-            Thread.Sleep(400);
+            WaitUntilDone(ti);
             return hits;
         }
 
@@ -212,8 +216,8 @@ namespace WifiAnalyzerPro.Tests
         {
             var net = new FakeNet { Reply = _ => ((HttpStatusCode)429, "") };
             using var ti = new ThreatIntelClient(Config(abuse: "k"), net);
-            ti.EnqueueIpLookup("9.9.9.9", _ => { });  Thread.Sleep(200);
-            ti.EnqueueIpLookup("9.9.9.10", _ => { }); Thread.Sleep(200);
+            ti.EnqueueIpLookup("9.9.9.9", _ => { });  WaitUntilDone(ti);
+            ti.EnqueueIpLookup("9.9.9.10", _ => { }); WaitUntilDone(ti);
             Assert.Single(net.Sent);
         }
 
@@ -234,7 +238,7 @@ namespace WifiAnalyzerPro.Tests
             ThreatIntelResult hit = null;
             using var ti = new ThreatIntelClient(Config(ip: false, vt: "k"), net);
             ti.EnqueueLookup("www.huono-esimerkki.net", r => hit = r);
-            Thread.Sleep(400);
+            WaitUntilDone(ti);
             Assert.Equal(ThreatLevel.Malicious, hit?.Level);
             Assert.Equal(69, hit.VtTotal);
             Assert.Equal("/api/v3/domains/huono-esimerkki.net", Assert.Single(net.Sent).RequestUri.AbsolutePath);

@@ -247,6 +247,8 @@ namespace WifiAnalyzerPro
         }
 
         public bool ChecksIpAddresses => _ipReputation;
+        /// <summary>Kaikki aloitetut haut ovat valmiit.</summary>
+        internal bool IsIdle => _inFlight.IsEmpty;
 
         /// <summary>
         /// Tarkistaa tämän koneen ottaman yhteyden kohdeosoitteen. Oletuksena pois päältä,
