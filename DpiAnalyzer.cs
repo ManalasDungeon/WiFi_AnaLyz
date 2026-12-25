@@ -25,19 +25,20 @@ namespace WifiAnalyzerPro
         private static readonly (string[] Patterns, string Label)[] ServiceRules =
         {
             // Suoratoisto
-            new(new[]{"netflix.com","nflxvideo","nflximg","netflixdnstest"}, "Netflix"),
-            new(new[]{"youtube.com","youtu.be","googlevideo.com","yt3.ggpht"}, "YouTube"),
-            new(new[]{"spotify.com","spotifycdn","scdn.co"}, "Spotify"),
+            new(new[]{"netflix.com","nflxvideo.net","nflximg.net","nflxext.com","nflxso.net"}, "Netflix"),
+            new(new[]{"youtube.com","youtu.be","googlevideo.com","ytimg.com","yt3.ggpht.com"}, "YouTube"),
+            new(new[]{"spotify.com","spotifycdn.com","scdn.co"}, "Spotify"),
             new(new[]{"twitch.tv","twitchapps.com","jtvnw.net"}, "Twitch"),
-            new(new[]{"disneyplus.com","disneystreaming","bamgrid.com"}, "Disney+"),
+            new(new[]{"disneyplus.com","disneystreaming.com","bamgrid.com"}, "Disney+"),
             new(new[]{"hbomax.com","max.com","hbo.com"}, "HBO Max"),
-            new(new[]{"primevideo.com","amazon.com/gp/video","aiv-cdn"}, "Prime Video"),
+            new(new[]{"primevideo.com","aiv-cdn.net"}, "Prime Video"),
             // Pilvipalvelut
-            new(new[]{"icloud.com","apple.com","appleid.apple","mzstatic.com"}, "Apple"),
-            new(new[]{"google.com","googleapis.com","googleusercontent","gstatic.com"}, "Google"),
-            new(new[]{"microsoft.com","office.com","office365.com","live.com","microsoftonline"}, "Microsoft"),
-            new(new[]{"windowsupdate.com","update.microsoft","wns.windows.com"}, "Windows Update"),
-            new(new[]{"dropbox.com","dropboxstatic"}, "Dropbox"),
+            new(new[]{"icloud.com","apple.com","mzstatic.com"}, "Apple"),
+            new(new[]{"google.com","googleapis.com","googleusercontent.com","gstatic.com"}, "Google"),
+            new(new[]{"microsoft.com","office.com","office365.com","live.com","microsoftonline.com",
+                       "msedge.net","msftncsi.com","msftconnecttest.com","windows.com","windows.net","msn.com","bing.com","skype.com"}, "Microsoft"),
+            new(new[]{"windowsupdate.com","update.microsoft.com","delivery.mp.microsoft.com"}, "Windows Update"),
+            new(new[]{"dropbox.com","dropboxstatic.com"}, "Dropbox"),
             new(new[]{"onedrive.com","sharepoint.com"}, "OneDrive"),
             new(new[]{"drive.google.com"}, "Google Drive"),
             // Sosiaalinen media
@@ -46,24 +47,28 @@ namespace WifiAnalyzerPro
             new(new[]{"twitter.com","x.com","twimg.com","t.co"}, "Twitter/X"),
             new(new[]{"tiktok.com","tiktokcdn.com","musical.ly"}, "TikTok"),
             new(new[]{"linkedin.com","licdn.com"}, "LinkedIn"),
-            new(new[]{"reddit.com","redd.it","redditmedia.com","reddituploads"}, "Reddit"),
+            new(new[]{"reddit.com","redd.it","redditmedia.com","reddituploads.com"}, "Reddit"),
             // Viestintä
             new(new[]{"discord.com","discordapp.com","discord.gg"}, "Discord"),
-            new(new[]{"slack.com","slack-edge","slack-imgs"}, "Slack"),
+            new(new[]{"slack.com","slack-edge.com","slack-imgs.com"}, "Slack"),
             new(new[]{"whatsapp.com","whatsapp.net"}, "WhatsApp"),
             new(new[]{"telegram.org","t.me"}, "Telegram"),
             new(new[]{"zoom.us","zoom.com","zoomgov.com"}, "Zoom"),
             new(new[]{"teams.microsoft.com","teams.live.com"}, "Teams"),
             // Pelit
-            new(new[]{"steam","valve","steampowered.com"}, "Steam"),
-            new(new[]{"epicgames.com","unrealengine"}, "Epic Games"),
+            new(new[]{"steampowered.com","steamcommunity.com","steamstatic.com","steamcontent.com","valvesoftware.com"}, "Steam"),
+            new(new[]{"epicgames.com","unrealengine.com"}, "Epic Games"),
             new(new[]{"playstation.com","psn.com","sony.com"}, "PlayStation"),
             new(new[]{"xbox.com","xboxlive.com"}, "Xbox"),
+            // Ohjelmistot ja tietoturva
+            new(new[]{"bitdefender.com","bitdefender.net"}, "Bitdefender"),
+            new(new[]{"github.com","githubusercontent.com","githubassets.com"}, "GitHub"),
+            new(new[]{"mozilla.org","mozilla.com","mozilla.net","firefox.com"}, "Mozilla"),
             // CDN / Infra
-            new(new[]{"cloudflare.com","cloudflare-dns","1.1.1.1"}, "Cloudflare"),
-            new(new[]{"akamai","akamaized","akamaitechnologies"}, "Akamai CDN"),
+            new(new[]{"cloudflare.com","cloudflare-dns.com"}, "Cloudflare"),
+            new(new[]{"akamai.net","akamaiedge.net","akamaihd.net","akamaized.net","akamaitechnologies.com","edgekey.net"}, "Akamai CDN"),
             new(new[]{"amazonaws.com","aws.amazon.com","cloudfront.net"}, "AWS"),
-            new(new[]{"azure.com","azureedge","azurewebsites"}, "Azure"),
+            new(new[]{"azure.com","azureedge.net","azurewebsites.net","trafficmanager.net"}, "Azure"),
             new(new[]{"fastly.com","fastlylb.net"}, "Fastly CDN"),
         };
 
@@ -174,16 +179,23 @@ namespace WifiAnalyzerPro
             return (svc, hit);
         }
 
-        private string MatchService(string lower)
+        private static readonly Dictionary<string, string> ServiceByDomain = ServiceRules
+            .SelectMany(r => r.Patterns.Select(p => (p, r.Label)))
+            .ToDictionary(x => x.p, x => x.Label);
+
+        /// <summary>
+        /// Tarkin osuma voittaa: teams.microsoft.com on Teams, vaikka microsoft.com on Microsoft.
+        /// Vain kokonaiset verkkotunnukset täsmäävät, joten notgoogle.com ei ole Google.
+        /// </summary>
+        private static string MatchService(string lower)
         {
-            foreach (var rule in ServiceRules)
-                foreach (var pat in rule.Patterns)
-                    // Käytetään EndsWith("." + pat) tai tarkka osuma — ei Contains()
-                    // joka antaa false positives (esim. "notgoogle.com" osuu "google.com":iin)
-                    if (lower == pat ||
-                        lower.EndsWith("." + pat, StringComparison.OrdinalIgnoreCase))
-                        return rule.Label;
-            return null;
+            for (string d = lower.TrimEnd('.'); ; )
+            {
+                if (ServiceByDomain.TryGetValue(d, out string label)) return label;
+                int dot = d.IndexOf('.');
+                if (dot < 0) return null;
+                d = d[(dot + 1)..];
+            }
         }
 
         /// <summary>

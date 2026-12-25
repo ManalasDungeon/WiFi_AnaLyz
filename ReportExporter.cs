@@ -458,6 +458,7 @@ namespace WifiAnalyzerPro
             var sb = new StringBuilder(8192);
             sb.Append(@"
 :root{
+  color-scheme:dark;
   --bg:#0a0e1a;--card:#131826;--border:#1e2840;
   --text:#e5e7eb;--muted:#6b7280;--muted2:#374151;
   --accent:#3b82f6;--success:#10b981;--warn:#f59e0b;--error:#ef4444;
@@ -621,6 +622,7 @@ tbody tr.evil-twin-row td:first-child{border-left:3px solid var(--error)}
 .ssid-change-row .sec-lbl{color:var(--error)}
 /* ── Vaalea teema ──────────────────────────────────────────── */
 body.light{
+  color-scheme:light;
   --bg:#f0f4f8;--card:#ffffff;--border:#d1d9e6;
   --text:#1a202c;--muted:#718096;--muted2:#e2e8f0;
   --accent:#2563eb;--success:#059669;--warn:#d97706;--error:#dc2626;
@@ -789,7 +791,7 @@ function secCol(s){return/3/.test(s)?'#10b981':/2/.test(s)?'#3b82f6':s==='WPA'?'
 var AN={duration:400,easing:'easeOutQuart'};
 var C={};
 function buildCharts(){
-  C.rssi=new Chart(ge('c-rssi'),{type:'bar',data:{labels:[],datasets:[{data:[],backgroundColor:[],borderRadius:5,borderWidth:0}]},options:{plugins:{legend:{display:false}},animation:AN,scales:{y:{min:-100,max:-20,title:{display:true,text:'dBm'}}}}});
+  C.rssi=new Chart(ge('c-rssi'),{type:'bar',data:{labels:[],datasets:[{data:[],backgroundColor:[],borderRadius:5,borderWidth:0}]},options:{plugins:{legend:{display:false}},animation:AN,scales:{x:{ticks:{autoSkip:false}},y:{min:-100,max:-20,title:{display:true,text:'dBm'}}}}});
   C.ch=new Chart(ge('c-ch'),{type:'bar',data:{labels:[],datasets:[{data:[],backgroundColor:'#3b82f6',borderRadius:5,borderWidth:0}]},options:{plugins:{legend:{display:false}},animation:AN,scales:{y:{ticks:{stepSize:1}}}}});
   C.sec=new Chart(ge('c-sec'),{type:'doughnut',data:{labels:[],datasets:[{data:[],backgroundColor:[],borderWidth:2,borderColor:'#131826'}]},options:{plugins:{legend:{position:'bottom'}},animation:AN}});
   C.score=new Chart(ge('c-score'),{type:'bar',data:{labels:[],datasets:[{data:[],backgroundColor:'#3b82f6',borderRadius:5,borderWidth:0}]},options:{indexAxis:'y',plugins:{legend:{display:false}},animation:AN}});
@@ -1363,14 +1365,14 @@ function renderDevices(devices){
     var ip=enc(d.LastIp||'');
     html+='<tr>'
       +'<td style=""font-family:monospace"">'+mac+'</td>'
-      +'<td>'+enc(d.Vendor||'-')+'</td>'
+      +'<td>'+enc(vendorName(d))+'</td>'
       +'<td>'+enc(d.Hostname||'-')+'</td>'
       +'<td>'+ip+'</td>'
       +'<td style=""white-space:nowrap"">'+enc(lastSeen)+'</td>'
       +'<td class=""ports"">'+enc(ports)+'</td>'
       +'<td>'+(trusted?'\u2713 Luotettu':'\u2717 Tuntematon')+'</td>'
       +'<td style=""white-space:nowrap"">'
-      +'<button class=""dev-btn scan"" onclick=""scanDevice(\''+ip+'\',\''+mac+'\')"">&#128269; Skannaa</button>'
+      +(ip?'<button class=""dev-btn scan"" onclick=""scanDevice(\''+ip+'\',\''+mac+'\')"">&#128269; Skannaa</button>':'')
       +(trusted
         ?'<button class=""dev-btn untrust"" onclick=""trustDevice(\''+mac+'\',false)"">Poista</button>'
         :'<button class=""dev-btn trust"" onclick=""trustDevice(\''+mac+'\',true)"">\u2713 Luota</button>')
@@ -1379,20 +1381,20 @@ function renderDevices(devices){
   html+='</tbody></table>';
   wrap.innerHTML=html;
 }
+// Puhelimet vaihtavat MAC-osoitteensa satunnaiseksi: toinen heksamerkki on silloin 2, 6, A tai E
+function vendorName(d){
+  if(d.Vendor&&d.Vendor!=='Unknown')return d.Vendor;
+  return /^.[26AE]/i.test(d.MacAddress||'')?'Satunnaistettu MAC':'Tuntematon';
+}
 function scanDevice(ip,mac){
   var useIp=ip;
-  if(!useIp){
-    useIp=prompt('Sy\u00f6t\u00e4 laitteen IP-osoite (esim. 192.168.1.10):','192.168.1.');
-    if(!useIp||!useIp.trim())return;
-    useIp=useIp.trim();
-  }
   var btn=event.target;btn.textContent='...';btn.disabled=true;
   fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({ip:useIp,mac:mac})})
-  .then(function(r){return r.json();})
+  .then(function(r){if(!r.ok)throw new Error(r.status);return r.json();})
   .then(function(){
     btn.textContent='\u2713 '+useIp;
-    setTimeout(function(){btn.textContent='&#128269; Skannaa';btn.disabled=false;},4000);
+    setTimeout(function(){btn.innerHTML='&#128269; Skannaa';btn.disabled=false;},4000);
   })
   .catch(function(){btn.textContent='\u2717';btn.disabled=false;});
 }
@@ -1404,23 +1406,23 @@ function trustDevice(mac,trusted){
 
 function startPcap(){
   var btn=ge('pcap-btn');
-  if(btn){btn.textContent='&#9679; Nauhoittaa...';btn.style.background='#dc2626';btn.disabled=true;}
+  if(btn){btn.innerHTML='&#9679; Nauhoittaa...';btn.style.background='#dc2626';btn.disabled=true;}
   fetch('/api/pcap',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({reason:'Manual-'+new Date().toISOString().substring(11,19)})})
   .then(function(r){return r.json();})
   .then(function(d){
     if(d.error){
       alert('PCAP-virhe: '+d.error);
-      if(btn){btn.textContent='&#128249; PCAP';btn.style.background='';btn.disabled=false;}
+      if(btn){btn.innerHTML='&#128249; PCAP';btn.style.background='';btn.disabled=false;}
     } else {
       setTimeout(function(){
-        if(btn){btn.textContent='&#128249; PCAP';btn.style.background='';btn.disabled=false;}
+        if(btn){btn.innerHTML='&#128249; PCAP';btn.style.background='';btn.disabled=false;}
       },10000);
     }
   })
   .catch(function(e){
     alert('Virhe: '+e);
-    if(btn){btn.textContent='&#128249; PCAP';btn.style.background='';btn.disabled=false;}
+    if(btn){btn.innerHTML='&#128249; PCAP';btn.style.background='';btn.disabled=false;}
   });
 }
 
@@ -1560,7 +1562,7 @@ function injectDpiObservation(obs){
 
   // Blacklist-hälytys: kriittiset → toast
   if(obs.IsBlacklisted&&obs.BlacklistSeverity>=2){
-    var sev=obs.BlacklistSeverity>=3?'KRIITTINEN':'Epaailyttava';
+    var sev=obs.BlacklistSeverity>=3?'KRIITTINEN':'Ep\u00e4ilytt\u00e4v\u00e4';
     var msg='['+sev+'] '+enc(obs.Name)+(obs.BlacklistReason?' ('+enc(obs.BlacklistReason)+')':'');
     showToast(msg,'tevil');
   }
@@ -1583,13 +1585,13 @@ function renderTrafficPanel(traffic){
     var bl='';
     if(t.IsBlacklisted){
       var sevCls=t.BlacklistSeverity>=3?'et-conf-3':t.BlacklistSeverity>=2?'et-conf-2':'et-conf-1';
-      var sevLbl=t.BlacklistSeverity>=3?'KRIITTINEN':'Epaailyttava';
+      var sevLbl=t.BlacklistSeverity>=3?'KRIITTINEN':'Ep\u00e4ilytt\u00e4v\u00e4';
       bl=' <span class=""'+sevCls+'"" title=""'+enc(t.BlacklistReason||'')+'"">['+sevLbl+']</span>';
     }
     return '<div class=""sec-row'+(t.IsBlacklisted?' bl-row':'')+'"">'+
       '<span class=""sec-ts"">'+ts+'</span>'+
       '<span class=""sec-lbl '+kindCls+'"">'+enc(t.Kind)+'</span>'+
-      '<span class=""sec-detail"">'+enc(t.Name)+svc+bl+'</span></div>';
+      '<span class=""sec-detail"" title=""'+enc(t.Name)+'"">'+enc(t.Name)+svc+bl+'</span></div>';
   }).join('');
 }
 
@@ -1633,6 +1635,8 @@ render(state);
 renderAlerts(alerts.slice().reverse());
 if(location.protocol==='http:'||location.protocol==='https:')connect();
 else{setConn('offline');ge('conn-label').textContent='Staattinen tiedosto';}
+// HTML:n onclick-käsittelijät näkevät vain globaalit funktiot
+Object.assign(window,{toggleTheme,openSettings,closeSettings,saveSettings,openModal,closeModal,startPcap,scanDevice,trustDevice});
 })();
 ");
             return sb.ToString();
