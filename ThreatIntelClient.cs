@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
@@ -28,13 +29,9 @@ namespace WifiAnalyzerPro
 
         // IPinfo
         public string      Country      { get; set; }   // "FI", "RU", "CN" ...
-        public string      City         { get; set; }
         public string      Org          { get; set; }   // "AS12345 Bad Actor LLC"
         public string      Asn          { get; set; }   // "AS12345"
-        public bool        IsVpn        { get; set; }
         public bool        IsTor        { get; set; }
-        public bool        IsHosting    { get; set; }   // datacenter/cloud
-        public bool        IsProxy      { get; set; }
 
         // RIPEstat
         public string      BgpPrefix    { get; set; }   // "185.220.0.0/16"
@@ -50,6 +47,10 @@ namespace WifiAnalyzerPro
         public List<TracerouteHop> Hops { get; set; }
 
         public DateTime    Timestamp    { get; set; } = DateTime.Now;
+
+        /// <summary>Jokin lähde jäi vastaamatta, joten tulosta ei säilytetä pitkään.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool        IsPartial    { get; set; }
     }
 
     /// <summary>Yksi hyppy traceroute-reitillä.</summary>
@@ -79,7 +80,7 @@ namespace WifiAnalyzerPro
     /// </summary>
     public sealed class ThreatIntelClient : IDisposable
     {
-        private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(8) };
+        private readonly HttpClient _http;
 
         // ── Konfiguraatio ─────────────────────────────────────────
         private volatile string _otxApiKey      = "";
@@ -92,6 +93,7 @@ namespace WifiAnalyzerPro
         private volatile int    _cacheTtlHours  = 24;
         private volatile int    _maxPerHour     = 100;
         private volatile bool   _enabled        = false;
+        private volatile bool   _ipReputation   = false;
         private volatile int    _otxThreshold   = 2;
         private volatile int    _abuseThreshold = 50;
         private volatile int    _vtThreshold    = 3;    // positiivisia tunnistuksia
@@ -113,6 +115,8 @@ namespace WifiAnalyzerPro
 
         // ── Rate limiter ──────────────────────────────────────────
         private readonly SemaphoreSlim _rateSlot     = new(1, 1);
+        private bool   _limitLogged;
+        private int    _ipRequestsThisHour;
         private int    _requestsThisHour  = 0;
         private long   _hourWindowStart   = Environment.TickCount64;
 
@@ -151,7 +155,13 @@ namespace WifiAnalyzerPro
             "github.com","githubusercontent.com",
         };
 
-        public ThreatIntelClient(WifiConfig cfg) => Apply(cfg);
+        public ThreatIntelClient(WifiConfig cfg) : this(cfg, new HttpClientHandler()) { }
+
+        internal ThreatIntelClient(WifiConfig cfg, HttpMessageHandler handler)
+        {
+            _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(8) };
+            Apply(cfg);
+        }
 
         public void Apply(WifiConfig cfg)
         {
@@ -171,16 +181,19 @@ namespace WifiAnalyzerPro
                         !string.IsNullOrWhiteSpace(_ipInfoApiKey) ||
                         !string.IsNullOrWhiteSpace(_vtApiKey));
 
+            _ipReputation = _enabled && cfg.EnableIpReputation &&
+                            (_abuseApiKey.Length > 0 || _otxApiKey.Length > 0 || _vtApiKey.Length > 0);
+
             var active = new List<string>();
             if (!string.IsNullOrEmpty(_otxApiKey))    active.Add("OTX");
             if (!string.IsNullOrEmpty(_abuseApiKey))  active.Add("AbuseIPDB");
             if (!string.IsNullOrEmpty(_ipInfoApiKey)) active.Add("IPinfo");
             if (!string.IsNullOrEmpty(_vtApiKey))     active.Add("VirusTotal");
-            active.Add("RIPEstat"); // avoin, aina saatavilla
+            if (_ipReputation)                        active.Add("RIPEstat");
             if (_tracerouteEnabled)                   active.Add("Traceroute");
 
             _status = _enabled
-                ? $"TI: aktiivinen — {string.Join(", ", active)}"
+                ? $"TI: aktiivinen — {string.Join(", ", active)} · IP-osoitteet: {(_ipReputation ? "kyllä" : "ei")}"
                 : cfg.EnableThreatIntel
                     ? "TI: pois käytöstä (aseta vähintään yksi API-avain)"
                     : "TI: pois käytöstä (EnableThreatIntel=false)";
@@ -208,6 +221,17 @@ namespace WifiAnalyzerPro
                 };
             }
             return null;
+        }
+
+        public bool ChecksIpAddresses => _ipReputation;
+
+        /// <summary>
+        /// Tarkistaa tämän koneen ottaman yhteyden kohdeosoitteen. Oletuksena pois päältä,
+        /// koska osoite lähetetään ulkoisille palveluille. Yksityisiä osoitteita ei lähetetä.
+        /// </summary>
+        public void EnqueueIpLookup(string ip, Action<ThreatIntelResult> onThreat)
+        {
+            if (_ipReputation && NetworkInfo.IsPublicIp(ip)) EnqueueLookup(ip, onThreat);
         }
 
         /// <summary>
@@ -242,8 +266,11 @@ namespace WifiAnalyzerPro
                                     ? result.PulseCount * 10 + result.AbuseScore
                                     : result.AbuseScore,
                         Source  = result.Source,
-                        Expires = DateTime.Now.AddHours(_cacheTtlHours)
+                        Expires = DateTime.Now.AddHours(result.IsPartial ? 1 : _cacheTtlHours)
                     };
+                    if (_cache.Count > 5000)
+                        foreach (var old in _cache.Where(c => c.Value.Expires <= DateTime.Now).ToList())
+                            _cache.TryRemove(old.Key, out _);
                     _cache[root] = entry;
 
                     if (result.Level > ThreatLevel.Clean)
@@ -257,7 +284,7 @@ namespace WifiAnalyzerPro
                     {
                         // Tallenna Clean-tulos cacheen (ei kutsuta uudelleen TTL:n aikana)
                         _cache[root] = new CacheEntry
-                            { Level = ThreatLevel.Clean, Expires = DateTime.Now.AddHours(result.Source == NoData ? 1 : _cacheTtlHours) };
+                            { Level = ThreatLevel.Clean, Expires = DateTime.Now.AddHours(result.IsPartial ? 1 : _cacheTtlHours) };
                     }
                 }
                 catch (Exception ex) { AppLogger.Log($"[TI] Lookup {root}: {ex.Message}"); }
@@ -267,248 +294,229 @@ namespace WifiAnalyzerPro
 
         // ── API-kutsut ────────────────────────────────────────────
 
-        private const string NoData = "ei tietoa";
+        // Ilmaisten avainten rajat (tarkistettu 12/2026)
+        private readonly ServiceBudget _vtBudget    = new(perMinute: 4,  perDay: 500);
+        private readonly ServiceBudget _vtIpBudget  = new(perMinute: 2,  perDay: 250);
+        private readonly ServiceBudget _abuseBudget = new(perMinute: 0,  perDay: 1000);
+        private readonly ServiceBudget _otxBudget   = new(perMinute: 60, perDay: 10_000);
+        private readonly ServiceBudget _infoBudget  = new(perMinute: 60, perDay: 10_000);
 
-        private async Task<ThreatIntelResult> LookupAsync(string domain)
+        private async Task<ThreatIntelResult> LookupAsync(string indicator)
         {
-            if (!await AcquireRateSlot().ConfigureAwait(false)) return null;
+            bool isIp = System.Net.IPAddress.TryParse(indicator, out var ip);
+            // VirusTotalin kiintiö on pieni, joten IP-osoitteet kysytään siltä vain, jos
+            // mikään muu palvelu ei osaa arvioida niitä, ja silloinkin enintään puolella kiintiöstä.
+            bool useVt = _vtApiKey.Length > 0 && (!isIp || (_abuseApiKey.Length == 0 && _otxApiKey.Length == 0));
+            if (isIp && useVt && !_vtIpBudget.TryTake()) return null;
+
+            if (!await AcquireRateSlot(isIp).ConfigureAwait(false)) return null;
             Interlocked.Increment(ref _apiCalls);
             _status = $"TI: {_totalQueries} kyselyä, {_threatsFound} uhkaa, {_apiCalls} API-kutsua";
 
-            // Ajetaan lähteet rinnakkain jos useampi API-avain konfiguroitu
             var tasks = new List<Task<ThreatIntelResult>>();
-
-            if (!string.IsNullOrWhiteSpace(_otxApiKey))
-                tasks.Add(LookupOtxAsync(domain));
-            if (!string.IsNullOrWhiteSpace(_abuseApiKey))
-                tasks.Add(LookupAbuseIpDbAsync(domain));
-            if (!string.IsNullOrWhiteSpace(_ipInfoApiKey))
-                tasks.Add(LookupIpInfoAsync(domain));
-            if (!string.IsNullOrWhiteSpace(_vtApiKey))
-                tasks.Add(LookupVirusTotalAsync(domain));
-
-            // RIPEstat on avoin — ei rate-limit-ongelmaa
-            tasks.Add(LookupRipeStatAsync(domain));
-
-            // Traceroute vain IP-osoitteille ja jos käytössä
-            if (_tracerouteEnabled && System.Net.IPAddress.TryParse(domain, out _))
-                tasks.Add(RunTracerouteAsync(domain));
+            if (useVt)                          tasks.Add(LookupVirusTotalAsync(indicator, isIp));
+            if (_otxApiKey.Length > 0)          tasks.Add(LookupOtxAsync(indicator, ip));
+            if (isIp && _abuseApiKey.Length > 0) tasks.Add(LookupAbuseIpDbAsync(indicator));
 
             var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+            var merged  = MergeResults(indicator, results);
 
-            // Yhdistä tulokset yhteen: pahin taso voittaa, tiedot täydennetään
-            // Tyhjäkin vastaus välimuistiin, muuten sama domain kuluttaa kiintiötä joka kyselyllä.
-            return MergeResults(domain, results)
-                ?? new ThreatIntelResult { Domain = domain, Level = ThreatLevel.Clean, Source = NoData };
-        }
-
-        /// <summary>Yhdistää useiden lähteiden tulokset: pahin ThreatLevel voittaa.</summary>
-        private static ThreatIntelResult MergeResults(
-            string domain, ThreatIntelResult[] results)
-        {
-            var merged = new ThreatIntelResult { Domain = domain };
-            var sources = new List<string>();
-
-            foreach (var r in results)
+            // Taustatiedot haetaan vain epäilyttävästä osoitteesta: ne eivät vaikuta arvioon,
+            // joten puhtaita osoitteita ei lähetetä turhaan useammalle palvelulle.
+            if (isIp && merged?.Level > ThreatLevel.Clean)
             {
-                if (r == null) continue;
-                if (r.Level > merged.Level) merged.Level = r.Level;
-                if (r.PulseCount > 0)  merged.PulseCount   = r.PulseCount;
-                if (r.AbuseScore  > 0) merged.AbuseScore   = r.AbuseScore;
-                if (r.VtMalicious > 0) { merged.VtMalicious = r.VtMalicious; merged.VtTotal = r.VtTotal; }
-                if (!string.IsNullOrEmpty(r.Country))  merged.Country  = r.Country;
-                if (!string.IsNullOrEmpty(r.City))     merged.City     = r.City;
-                if (!string.IsNullOrEmpty(r.Org))      merged.Org      = r.Org;
-                if (!string.IsNullOrEmpty(r.Asn))      merged.Asn      = r.Asn;
-                if (r.IsVpn)     merged.IsVpn     = true;
-                if (r.IsTor)     merged.IsTor     = true;
-                if (r.IsHosting) merged.IsHosting = true;
-                if (r.IsProxy)   merged.IsProxy   = true;
-                if (!string.IsNullOrEmpty(r.BgpPrefix))    merged.BgpPrefix    = r.BgpPrefix;
-                if (!string.IsNullOrEmpty(r.BgpOriginAsn)) merged.BgpOriginAsn = r.BgpOriginAsn;
-                if (!string.IsNullOrEmpty(r.BgpAsnName))   merged.BgpAsnName   = r.BgpAsnName;
-                if (r.Hops?.Count > 0) merged.Hops = r.Hops;
-                if (!string.IsNullOrEmpty(r.Source)) sources.Add(r.Source);
+                var extra = new List<Task<ThreatIntelResult>> { Task.FromResult(merged), LookupRipeStatAsync(indicator) };
+                if (_ipInfoApiKey.Length > 0) extra.Add(LookupIpInfoAsync(indicator));
+                merged = MergeResults(indicator, await Task.WhenAll(extra).ConfigureAwait(false));
+                if (_tracerouteEnabled)
+                    merged.Hops = (await RunTracerouteAsync(indicator).ConfigureAwait(false))?.Hops;
             }
 
-            merged.Source = string.Join("+", sources);
-            // Tor/VPN/Hosting kohottaa tasoa automaattisesti
-            if ((merged.IsTor || merged.IsVpn) && merged.Level < ThreatLevel.Suspicious)
-                merged.Level = ThreatLevel.Suspicious;
-
-            return merged.Source.Length > 0 ? merged : null;
-        }
-
-        // ── IPinfo ────────────────────────────────────────────────
-
-        /// <summary>
-        /// IPinfo.io: geolokalisaatio, ASN, privacy flags (VPN/Tor/hosting/proxy).
-        /// Vapaa taso: 50 000 kyselyä/kk.
-        /// Dokumentaatio: https://ipinfo.io/developers
-        /// </summary>
-        private async Task<ThreatIntelResult> LookupIpInfoAsync(string indicator)
-        {
-            // IPinfo toimii IP-osoitteille; domainit ohitetaan
-            if (!System.Net.IPAddress.TryParse(indicator, out _)) return null;
-            try
+            // Tyhjäkin vastaus välimuistiin, muuten sama kohde kuluttaa kiintiötä joka kyselyllä.
+            // Jos arvioiva palvelu jäi välistä (kiintiö tai virhe), tulos vanhenee tunnissa.
+            if (merged == null || results.Any(r => r == null))
             {
-                string url = $"https://ipinfo.io/{Uri.EscapeDataString(indicator)}/json" +
-                             $"?token={_ipInfoApiKey}";
-                using var resp = await _http.GetAsync(url).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode) return null;
-
-                string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                using var doc = JsonDocument.Parse(body);
-                var root = doc.RootElement;
-
-                var result = new ThreatIntelResult
-                {
-                    Domain  = indicator,
-                    Source  = "IPinfo",
-                    Level   = ThreatLevel.Clean,
-                };
-
-                if (root.TryGetProperty("country", out var c)) result.Country = c.GetString();
-                if (root.TryGetProperty("city",    out var ci)) result.City    = ci.GetString();
-                if (root.TryGetProperty("org",     out var o))  result.Org     = o.GetString();
-
-                // ASN erotetaan org-kentästä: "AS12345 Bad Actor LLC" → "AS12345"
-                if (!string.IsNullOrEmpty(result.Org))
-                {
-                    var parts = result.Org.Split(' ');
-                    if (parts.Length > 0 && parts[0].StartsWith("AS", StringComparison.OrdinalIgnoreCase))
-                        result.Asn = parts[0];
-                }
-
-                // Privacy flags (vaatii IPinfo-tilaustason tai privacy add-on)
-                if (root.TryGetProperty("privacy", out var priv))
-                {
-                    if (priv.TryGetProperty("vpn",     out var vpn))     result.IsVpn     = vpn.GetBoolean();
-                    if (priv.TryGetProperty("tor",     out var tor))     result.IsTor     = tor.GetBoolean();
-                    if (priv.TryGetProperty("hosting", out var host))    result.IsHosting = host.GetBoolean();
-                    if (priv.TryGetProperty("proxy",   out var proxy))   result.IsProxy   = proxy.GetBoolean();
-                }
-
-                AppLogger.Log($"[TI/IPinfo] {indicator}: {result.Country}/{result.City} " +
-                              $"{result.Org} VPN={result.IsVpn} Tor={result.IsTor}");
-                return result;
+                merged ??= new ThreatIntelResult { Domain = indicator, Level = ThreatLevel.Clean };
+                merged.IsPartial = true;
             }
-            catch (Exception ex) { AppLogger.Log($"[TI/IPinfo] {ex.Message}"); return null; }
+            return merged;
         }
 
-        // ── RIPEstat ──────────────────────────────────────────────
-
         /// <summary>
-        /// RIPEstat (RIPE NCC): BGP-reititystieto, prefiksi ja alkuperä-ASN.
-        /// Avoin rajapinta — ei API-avainta tarvita.
-        /// Dokumentaatio: https://stat.ripe.net/docs/data_api
+        /// Hakee JSON-vastauksen. Palauttaa null, jos kiintiö on täynnä tai haku epäonnistuu.
+        /// Avain kulkee aina otsikossa, jotta se ei päädy osoitteen mukana lokeihin.
         /// </summary>
-        private static async Task<ThreatIntelResult> LookupRipeStatAsync(string indicator)
+        private async Task<JsonDocument> GetJsonAsync(string service, string url, ServiceBudget budget,
+            string headerName = null, string headerValue = null)
         {
-            // RIPEstat toimii IP-osoitteille
-            if (!System.Net.IPAddress.TryParse(indicator, out _)) return null;
+            if (!budget.TryTake()) return null;
             try
             {
-                string url = $"https://stat.ripe.net/data/prefix-overview/data.json" +
-                             $"?resource={Uri.EscapeDataString(indicator)}";
-                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-                client.DefaultRequestHeaders.Add("User-Agent", "WifiAnalyzerPro/4.7");
-
-                using var resp = await client.GetAsync(url).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode) return null;
-
-                string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                using var doc = JsonDocument.Parse(body);
-
-                if (!doc.RootElement.TryGetProperty("data", out var data)) return null;
-
-                var result = new ThreatIntelResult { Domain = indicator, Source = "RIPEstat" };
-
-                // BGP-prefiksi
-                if (data.TryGetProperty("resource", out var res))
-                    result.BgpPrefix = res.GetString();
-
-                // Alkuperä-ASN (ensimmäinen ASN asns-listasta)
-                if (data.TryGetProperty("asns", out var asns) && asns.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var asn in asns.EnumerateArray())
-                    {
-                        if (asn.TryGetProperty("asn", out var asnVal))
-                        {
-                            result.BgpOriginAsn = "AS" + asnVal.GetInt64();
-                            if (asn.TryGetProperty("holder", out var holder))
-                                result.BgpAsnName = holder.GetString();
-                            break;
-                        }
-                    }
-                }
-
-                AppLogger.Log($"[TI/RIPEstat] {indicator}: prefix={result.BgpPrefix} " +
-                              $"ASN={result.BgpOriginAsn} ({result.BgpAsnName})");
-                return result;
-            }
-            catch (Exception ex) { AppLogger.Log($"[TI/RIPEstat] {ex.Message}"); return null; }
-        }
-
-        // ── VirusTotal ────────────────────────────────────────────
-
-        /// <summary>
-        /// VirusTotal v3 API: tarkistaa IP-osoitteen tai domainin 90+ virustorjuntamoottorin kautta.
-        /// Vapaa taso: 500 kyselyä/vrk, 4 kyselyä/min.
-        /// Dokumentaatio: https://developers.virustotal.com/reference
-        /// </summary>
-        private async Task<ThreatIntelResult> LookupVirusTotalAsync(string indicator)
-        {
-            try
-            {
-                bool isIp = System.Net.IPAddress.TryParse(indicator, out _);
-                string endpoint = isIp
-                    ? $"https://www.virustotal.com/api/v3/ip_addresses/{Uri.EscapeDataString(indicator)}"
-                    : $"https://www.virustotal.com/api/v3/domains/{Uri.EscapeDataString(indicator)}";
-
-                using var req = new HttpRequestMessage(HttpMethod.Get, endpoint);
-                req.Headers.Add("x-apikey", _vtApiKey);
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.Accept.ParseAdd("application/json");
+                req.Headers.UserAgent.ParseAdd("WifiAnalyzerPro/5.0");
+                if (headerName != null) req.Headers.TryAddWithoutValidation(headerName, headerValue);
 
                 using var resp = await _http.SendAsync(req).ConfigureAwait(false);
-                if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
-                if (!resp.IsSuccessStatusCode) return null;
-
-                string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                using var doc = JsonDocument.Parse(body);
-
-                if (!doc.RootElement.TryGetProperty("data", out var data)) return null;
-                if (!data.TryGetProperty("attributes", out var attrs)) return null;
-
-                var result = new ThreatIntelResult { Domain = indicator, Source = "VirusTotal" };
-
-                // last_analysis_stats: {"malicious":N, "suspicious":M, "undetected":K, "harmless":J}
-                if (attrs.TryGetProperty("last_analysis_stats", out var stats))
+                if ((int)resp.StatusCode == 429)
                 {
-                    if (stats.TryGetProperty("malicious",  out var mal)) result.VtMalicious = mal.GetInt32();
-                    int suspicious = 0;
-                    if (stats.TryGetProperty("suspicious", out var sus)) suspicious = sus.GetInt32();
-                    int undetected = 0, harmless = 0;
-                    if (stats.TryGetProperty("undetected", out var und)) undetected = und.GetInt32();
-                    if (stats.TryGetProperty("harmless",   out var har)) harmless   = har.GetInt32();
-                    result.VtTotal = result.VtMalicious + suspicious + undetected + harmless;
+                    budget.Block(resp.Headers.RetryAfter?.Delta);
+                    AppLogger.Log($"[TI/{service}] Kiintiö täynnä, odotetaan");
+                    return null;
                 }
-
-                if (attrs.TryGetProperty("last_analysis_date", out var date))
-                    result.VtLastAnalysis = DateTimeOffset.FromUnixTimeSeconds(date.GetInt64())
-                        .ToString("yyyy-MM-dd");
-
-                result.Level = result.VtMalicious >= _vtThreshold ? ThreatLevel.Malicious
-                             : result.VtMalicious > 0             ? ThreatLevel.Suspicious
-                                                                   : ThreatLevel.Clean;
-
-                AppLogger.Log($"[TI/VirusTotal] {indicator}: {result.VtMalicious}/{result.VtTotal} " +
-                              $"positiivisia [{result.Level}]");
-                return result;
+                if (!resp.IsSuccessStatusCode)
+                {
+                    // 404 = palvelu ei tunne kohdetta, muut ovat vikoja (esim. 401 väärä avain)
+                    if (resp.StatusCode != System.Net.HttpStatusCode.NotFound)
+                        AppLogger.Log($"[TI/{service}] HTTP {(int)resp.StatusCode}");
+                    return null;
+                }
+                return JsonDocument.Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
             }
-            catch (Exception ex) { AppLogger.Log($"[TI/VirusTotal] {ex.Message}"); return null; }
+            catch (Exception ex) { AppLogger.Log($"[TI/{service}] {ex.Message}"); return null; }
         }
 
-        // ── Traceroute ────────────────────────────────────────────
+        /// <summary>
+        /// Yhdistää usean lähteen tulokset: pahin ThreatLevel voittaa, muut kentät täydennetään.
+        /// </summary>
+        private static ThreatIntelResult MergeResults(string indicator, ThreatIntelResult[] results)
+        {
+            var found = results.Where(r => r != null).ToList();
+            if (found.Count == 0) return null;
+
+            string First(Func<ThreatIntelResult, string> f)
+                => found.Select(f).FirstOrDefault(v => !string.IsNullOrEmpty(v));
+
+            var vt = found.OrderByDescending(r => r.VtMalicious).First();
+            return new ThreatIntelResult
+            {
+                Domain       = indicator,
+                Level        = found.Max(r => r.Level),
+                PulseCount   = found.Max(r => r.PulseCount),
+                AbuseScore   = found.Max(r => r.AbuseScore),
+                VtMalicious  = vt.VtMalicious,
+                VtTotal      = found.Max(r => r.VtTotal),
+                VtLastAnalysis = First(r => r.VtLastAnalysis),
+                Country      = First(r => r.Country),
+                Org          = First(r => r.Org),
+                Asn          = First(r => r.Asn),
+                IsTor        = found.Any(r => r.IsTor),
+                BgpPrefix    = First(r => r.BgpPrefix),
+                BgpOriginAsn = First(r => r.BgpOriginAsn),
+                BgpAsnName   = First(r => r.BgpAsnName),
+                Source       = string.Join("+", found.Select(r => r.Source).Where(s => !string.IsNullOrEmpty(s)))
+            };
+        }
+
+        private static string Text(JsonElement e, string name)
+            => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) &&
+               v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+        private static int Number(JsonElement e, string name)
+            => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) &&
+               v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) ? n : 0;
+
+        private static JsonElement Child(JsonElement e, string name)
+            => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) ? v : default;
+
+        /// <summary>IPinfo Lite: maa ja verkon omistaja. Ei arvioi osoitteen haitallisuutta.</summary>
+        private async Task<ThreatIntelResult> LookupIpInfoAsync(string ip)
+        {
+            using var doc = await GetJsonAsync("IPinfo",
+                $"https://api.ipinfo.io/lite/{Uri.EscapeDataString(ip)}", _infoBudget,
+                "Authorization", $"Bearer {_ipInfoApiKey}").ConfigureAwait(false);
+            if (doc == null) return null;
+            string asn = Text(doc.RootElement, "asn");
+            return new ThreatIntelResult
+            {
+                Domain = ip, Source = "IPinfo", Asn = asn,
+                Country = Text(doc.RootElement, "country_code"),
+                Org     = $"{asn} {Text(doc.RootElement, "as_name")}".Trim()
+            };
+        }
+
+        /// <summary>RIPEstat: osoitelohko ja sitä mainostava verkko. Avoin, ei avainta.</summary>
+        private async Task<ThreatIntelResult> LookupRipeStatAsync(string ip)
+        {
+            using var doc = await GetJsonAsync("RIPEstat",
+                "https://stat.ripe.net/data/prefix-overview/data.json" +
+                $"?sourceapp=WifiAnalyzerPro&resource={Uri.EscapeDataString(ip)}", _infoBudget).ConfigureAwait(false);
+            if (doc == null) return null;
+            var data   = Child(doc.RootElement, "data");
+            var result = new ThreatIntelResult { Domain = ip, Source = "RIPEstat", BgpPrefix = Text(data, "resource") };
+            var asns   = Child(data, "asns");
+            if (asns.ValueKind == JsonValueKind.Array && asns.GetArrayLength() > 0)
+            {
+                result.BgpOriginAsn = "AS" + Number(asns[0], "asn");
+                result.BgpAsnName   = Text(asns[0], "holder");
+            }
+            return result;
+        }
+
+        private async Task<ThreatIntelResult> LookupVirusTotalAsync(string indicator, bool isIp)
+        {
+            using var doc = await GetJsonAsync("VirusTotal",
+                $"https://www.virustotal.com/api/v3/{(isIp ? "ip_addresses" : "domains")}/{Uri.EscapeDataString(indicator)}",
+                _vtBudget, "x-apikey", _vtApiKey).ConfigureAwait(false);
+            if (doc == null) return null;
+
+            var attrs     = Child(Child(doc.RootElement, "data"), "attributes");
+            var stats     = Child(attrs, "last_analysis_stats");
+            int malicious = Number(stats, "malicious");
+            int analyzed  = Number(attrs, "last_analysis_date");
+            return new ThreatIntelResult
+            {
+                Domain = indicator, Source = "VirusTotal",
+                VtMalicious = malicious,
+                VtTotal = malicious + Number(stats, "suspicious") + Number(stats, "undetected") + Number(stats, "harmless"),
+                VtLastAnalysis = analyzed > 0
+                    ? DateTimeOffset.FromUnixTimeSeconds(analyzed).ToString("yyyy-MM-dd") : null,
+                Level = malicious >= _vtThreshold ? ThreatLevel.Malicious
+                      : malicious > 0             ? ThreatLevel.Suspicious
+                                                  : ThreatLevel.Clean
+            };
+        }
+
+        private async Task<ThreatIntelResult> LookupOtxAsync(string indicator, System.Net.IPAddress ip)
+        {
+            string type = ip == null ? "domain"
+                : ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? "IPv6" : "IPv4";
+            using var doc = await GetJsonAsync("OTX",
+                $"https://otx.alienvault.com/api/v1/indicators/{type}/{Uri.EscapeDataString(indicator)}/general",
+                _otxBudget, "X-OTX-API-KEY", _otxApiKey).ConfigureAwait(false);
+            if (doc == null) return null;
+            int pulses = Number(Child(doc.RootElement, "pulse_info"), "count");
+            return new ThreatIntelResult
+            {
+                Domain = indicator, Source = "OTX", PulseCount = pulses,
+                // Samaa IP-osoitetta jakavat tuhannet sivustot, joten pelkkä OTX ei riitä tuomioon
+                Level = pulses >= _otxThreshold ? (ip == null ? ThreatLevel.Malicious : ThreatLevel.Suspicious)
+                      : pulses > 0 && ip == null ? ThreatLevel.Suspicious
+                                                 : ThreatLevel.Clean
+            };
+        }
+
+        private async Task<ThreatIntelResult> LookupAbuseIpDbAsync(string ip)
+        {
+            using var doc = await GetJsonAsync("AbuseIPDB",
+                $"https://api.abuseipdb.com/api/v2/check?ipAddress={Uri.EscapeDataString(ip)}&maxAgeInDays=90",
+                _abuseBudget, "Key", _abuseApiKey).ConfigureAwait(false);
+            if (doc == null) return null;
+            var data  = Child(doc.RootElement, "data");
+            int score = Number(data, "abuseConfidenceScore");
+            // Suurten palvelujen yhteisosoitteista tehdään ilmoituksia, vaikka ne ovat luotettavia
+            bool trusted = Child(data, "isWhitelisted").ValueKind == JsonValueKind.True;
+            return new ThreatIntelResult
+            {
+                Domain = ip, Source = "AbuseIPDB", AbuseScore = score,
+                Country = Text(data, "countryCode"),
+                IsTor   = Child(data, "isTor").ValueKind == JsonValueKind.True,
+                Level = trusted                  ? ThreatLevel.Clean
+                      : score >= 80              ? ThreatLevel.Malicious
+                      : score >= _abuseThreshold ? ThreatLevel.Suspicious
+                                                 : ThreatLevel.Clean
+            };
+        }
 
         /// <summary>
         /// Traceroute ICMP:llä — mappaa hyppyreitin kohde-IP:hen.
@@ -562,75 +570,9 @@ namespace WifiAnalyzerPro
             catch (Exception ex) { AppLogger.Log($"[TI/Traceroute] {ex.Message}"); return null; }
         }
 
-        private async Task<ThreatIntelResult> LookupOtxAsync(string domain)
-        {
-            try
-            {
-                string url = $"https://otx.alienvault.com/api/v1/indicators/domain/{Uri.EscapeDataString(domain)}/general";
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                req.Headers.Add("X-OTX-API-KEY", _otxApiKey);
-
-                using var resp = await _http.SendAsync(req).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode) return null;
-
-                string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                using var doc = JsonDocument.Parse(body);
-
-                int pulseCount = 0;
-                if (doc.RootElement.TryGetProperty("pulse_info", out var pi) &&
-                    pi.TryGetProperty("count", out var cnt))
-                    pulseCount = cnt.GetInt32();
-
-                ThreatLevel level = pulseCount >= _otxThreshold ? ThreatLevel.Malicious
-                                  : pulseCount > 0             ? ThreatLevel.Suspicious
-                                                               : ThreatLevel.Clean;
-                return new ThreatIntelResult
-                {
-                    Domain = domain, Level = level,
-                    PulseCount = pulseCount, Source = "OTX"
-                };
-            }
-            catch (Exception ex) { AppLogger.Log($"[TI/OTX] {ex.Message}"); return null; }
-        }
-
-        private async Task<ThreatIntelResult> LookupAbuseIpDbAsync(string indicator)
-        {
-            // AbuseIPDB käsittelee vain IP-osoitteita
-            // Domainille ei tehdä erillistä DNS-resoluutiota (yksityisyysriski)
-            if (!System.Net.IPAddress.TryParse(indicator, out _)) return null;
-            try
-            {
-                string url = $"https://api.abuseipdb.com/api/v2/check?ipAddress={Uri.EscapeDataString(indicator)}&maxAgeInDays=90";
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                req.Headers.Add("Key", _abuseApiKey);
-                req.Headers.Add("Accept", "application/json");
-
-                using var resp = await _http.SendAsync(req).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode) return null;
-
-                string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                using var doc = JsonDocument.Parse(body);
-
-                int score = 0;
-                if (doc.RootElement.TryGetProperty("data", out var data) &&
-                    data.TryGetProperty("abuseConfidenceScore", out var sc))
-                    score = sc.GetInt32();
-
-                ThreatLevel level = score >= 80 ? ThreatLevel.Malicious
-                                  : score >= _abuseThreshold ? ThreatLevel.Suspicious
-                                                             : ThreatLevel.Clean;
-                return new ThreatIntelResult
-                {
-                    Domain = indicator, Level = level,
-                    AbuseScore = score, Source = "AbuseIPDB"
-                };
-            }
-            catch (Exception ex) { AppLogger.Log($"[TI/AbuseIPDB] {ex.Message}"); return null; }
-        }
-
         // ── Rate limiter ──────────────────────────────────────────
 
-        private async Task<bool> AcquireRateSlot()
+        private async Task<bool> AcquireRateSlot(bool isIp)
         {
             await _rateSlot.WaitAsync().ConfigureAwait(false);
             try
@@ -639,13 +581,19 @@ namespace WifiAnalyzerPro
                 if (now - _hourWindowStart > 3_600_000) // tunti kulunut
                 {
                     _requestsThisHour = 0;
+                    _ipRequestsThisHour = 0;
+                    _limitLogged      = false;
                     _hourWindowStart  = now;
                 }
                 if (_requestsThisHour >= _maxPerHour)
                 {
-                    AppLogger.Log($"[TI] Rate limit: {_requestsThisHour}/{_maxPerHour} kyselyä/h");
+                    if (!_limitLogged) AppLogger.Log($"[TI] Tuntiraja täynnä: {_maxPerHour} kyselyä/h");
+                    _limitLogged = true;
                     return false;
                 }
+                // IP-osoitteita on paljon; ne saavat enintään puolet, jotta verkkotunnuksille jää tilaa
+                if (isIp && _ipRequestsThisHour >= _maxPerHour / 2) return false;
+                if (isIp) _ipRequestsThisHour++;
                 _requestsThisHour++;
                 return true;
             }
@@ -664,6 +612,6 @@ namespace WifiAnalyzerPro
                 Interlocked.Read(ref _apiCalls),
                 Interlocked.Read(ref _threatsFound));
 
-        public void Dispose() => _rateSlot.Dispose();
+        public void Dispose() { _http.Dispose(); _rateSlot.Dispose(); }
     }
 }

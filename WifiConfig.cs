@@ -148,6 +148,12 @@ namespace WifiAnalyzerPro
         public int    ThreatIntelMaxRequestsPerHour { get; set; } = 100;
         /// <summary>Käynnistää uhkatiedustelun. Vaatii vähintään yhden API-avaimen.</summary>
         public bool   EnableThreatIntel            { get; set; } = false;
+        /// <summary>
+        /// Tarkistaa myös julkiset IP-osoitteet, joihin tämä kone ottaa yhteyden. Osoitteet
+        /// lähetetään AbuseIPDB:lle ja OTX:lle, tai VirusTotalille jos kumpaakaan avainta ei ole.
+        /// Epäilyttävät lähetetään lisäksi RIPEstatille ja IPinfolle. Vaatii EnableThreatIntel = true.
+        /// </summary>
+        public bool   EnableIpReputation           { get; set; } = false;
 
         // ── Sähköpostihälytykset (SMTP) ──────────────────────────
         /// <summary>SMTP-palvelimen osoite. Tyhjä = pois käytöstä.</summary>
@@ -358,6 +364,11 @@ namespace WifiAnalyzerPro
             var w = new List<string>();
             if (cfg.MinScanIntervalSeconds < 5)
                 w.Add($"⚠ MinScanIntervalSeconds ({cfg.MinScanIntervalSeconds}) alle 5 s — voi kuormittaa WiFi-adapteria.");
+            if (cfg.EnableIpReputation && !cfg.EnableThreatIntel)
+                w.Add("⚠ EnableIpReputation ei vaikuta, ellei EnableThreatIntel ole päällä.");
+            else if (cfg.EnableIpReputation && string.IsNullOrEmpty(cfg.AbuseIpDbApiKey) &&
+                     string.IsNullOrEmpty(cfg.OtxApiKey) && string.IsNullOrEmpty(cfg.VirusTotalApiKey))
+                w.Add("⚠ IP-osoitteiden arviointi vaatii AbuseIPDB-, OTX- tai VirusTotal-avaimen.");
             if (cfg.SaveIntervalSeconds < 5)
                 w.Add($"⚠ SaveIntervalSeconds ({cfg.SaveIntervalSeconds}) alle 5 s — paljon levykirjoituksia.");
             if (cfg.JsonRetentionHours < 1)

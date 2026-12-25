@@ -46,7 +46,7 @@ WifiAnalyzerPro on Windows-komentorivisovellus joka yhdistää aktiivisen WLAN-s
 ### 🔍 Uhkatiedustelu (Threat Intelligence)
 - **AlienVault OTX** — tuntemattomien domainien automaattinen tarkistus
 - **VirusTotal** — verkkotunnusten maine
-- **AbuseIPDB, IPinfo, RIPEstat** — haut IP-osoitteille, kaappaus ei vielä syötä niille osoitteita
+- **IP-osoitteiden maine (oletuksena pois)** — arvioi julkiset osoitteet, joihin tämä kone ottaa yhteyden; muiden laitteiden liikennettä ei tarkisteta
 - **L1-muisticache** 24 h TTL + rate limiter + in-flight deduplication
 - **Automaattinen eristys** — Malicious-löydös → RouterContainment → MAC-esto sekunnissa
 
@@ -242,6 +242,20 @@ Avaa selaimessa: **http://localhost:8765**
 "OtxApiKey": "oma-otx-avain",
 "AbuseIpDbApiKey": "oma-abuseipdb-avain"
 ```
+
+#### IP-osoitteiden maine (oletuksena pois)
+
+```jsonc
+"EnableThreatIntel": true,
+"EnableIpReputation": true,
+"AbuseIpDbApiKey": "oma-abuseipdb-avain"
+```
+
+Kun asetus on päällä, julkiset IP-osoitteet, joihin tämä kone ottaa yhteyden, lähetetään AbuseIPDB:lle ja
+OTX:lle, tai VirusTotalille jos kumpaakaan avainta ei ole. Epäilyttävät osoitteet lähetetään lisäksi
+RIPEstatille ja IPinfolle verkon omistajan ja maan selvittämiseksi. Yksityisiä osoitteita tai muiden
+laitteiden liikennettä ei lähetetä. AbuseIPDB on suositeltava: pelkällä VirusTotalilla ehditään tarkistaa
+vain kaksi osoitetta minuutissa. VirusTotalin ilmaista rajapintaa ei saa käyttää kaupallisesti.
 
 ### Reititin-esto (Unifi)
 

@@ -46,7 +46,7 @@ WifiAnalyzerPro is a Windows console application with a live web dashboard. It s
 ### 🔍 Threat Intelligence
 - **AlienVault OTX** — automatic lookup for unknown domains
 - **VirusTotal** — domain reputation
-- **AbuseIPDB, IPinfo, RIPEstat** — clients for IP addresses, not yet fed by the capture pipeline
+- **IP reputation (off by default)** — scores the public addresses this computer connects to; other devices' traffic is never looked up
 - **L1 memory cache** with 24 h TTL + rate limiter + in-flight deduplication
 - **Automatic containment** — optional router MAC block (`EnforcementMode`); own devices and the gateway are never blocked
 
@@ -241,6 +241,20 @@ Open in browser: **http://localhost:8765**
 "OtxApiKey": "your-otx-key",
 "AbuseIpDbApiKey": "your-abuseipdb-key"
 ```
+
+#### IP address reputation (off by default)
+
+```jsonc
+"EnableThreatIntel": true,
+"EnableIpReputation": true,
+"AbuseIpDbApiKey": "your-abuseipdb-key"
+```
+
+When enabled, the public IP addresses this computer connects to are sent to AbuseIPDB and OTX, or to
+VirusTotal if neither key is set. Suspicious addresses are also sent to RIPEstat and IPinfo for the network
+owner and country. Private addresses and other devices' traffic are never sent. AbuseIPDB is recommended:
+with VirusTotal alone only two addresses per minute can be checked. The VirusTotal public API is not
+licensed for commercial use.
 
 ### Router Containment (Unifi)
 

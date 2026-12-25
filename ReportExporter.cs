@@ -246,6 +246,7 @@ namespace WifiAnalyzerPro
             // Threat Intelligence
             sb.AppendLine("      <div class='cfg-section'><div class='cfg-section-title'>Uhkatiedustelu</div>");
             sb.AppendLine("        <label class='cfg-toggle'><input type='checkbox' id='c_enableTI'/>Uhkatiedustelu käytössä</label>");
+            sb.AppendLine("        <label class='cfg-toggle' title='Lähettää koneesi yhteyksien julkiset IP-osoitteet AbuseIPDB:lle ja OTX:lle (tai VirusTotalille), epäilyttävät myös RIPEstatille ja IPinfolle'><input type='checkbox' id='c_ipRep'/>Tarkista myös IP-osoitteet</label>");
             sb.AppendLine("        <label>OTX API-avain<input type='password' id='c_otx' placeholder='(ei muuteta jos tyhjä)'/></label>");
             sb.AppendLine("        <label>AbuseIPDB API-avain<input type='password' id='c_abuse' placeholder='(ei muuteta jos tyhjä)'/></label>");
             sb.AppendLine("      </div>");
@@ -1278,9 +1279,7 @@ function renderTiPanel(status, hits){
     if(h.Country)    x.push('<b style=""color:#38bdf8"">'+enc(h.Country)+'</b>');
     if(h.Org)        x.push('<span style=""opacity:.8;font-size:.8em"">'+enc(h.Org)+'</span>');
     if(h.BgpPrefix)  x.push('<span style=""opacity:.7;font-size:.8em"">BGP:'+enc(h.BgpPrefix)+'</span>');
-    if(h.IsVpn)      x.push('<span style=""background:#7c3aed;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">VPN</span>');
     if(h.IsTor)      x.push('<span style=""background:#b91c1c;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">TOR</span>');
-    if(h.IsHosting)  x.push('<span style=""background:#0369a1;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">Hosting</span>');
     if(h.VtMalicious>0) x.push('<span style=""background:#b45309;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">VT '+h.VtMalicious+'/'+h.VtTotal+'</span>');
     if(h.PulseCount>0)  x.push('<span style=""background:#0f766e;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">OTX '+h.PulseCount+'</span>');
     if(h.AbuseScore>0)  x.push('<span style=""background:#be123c;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">Abuse '+h.AbuseScore+'%</span>');
@@ -1332,6 +1331,7 @@ function openSettings(){
     sv('c_smtpPort',cfg.SmtpPort||587);
     sv('c_smtpTo',cfg.SmtpTo||'');
     var tiEl=ge('c_enableTI'); if(tiEl)tiEl.checked=!!cfg.EnableThreatIntel;
+    var ipEl=ge('c_ipRep'); if(ipEl)ipEl.checked=!!cfg.EnableIpReputation;
     var acEl=ge('c_autoCapture'); if(acEl)acEl.checked=!!cfg.EnableAutoCapture;
     sv('c_captureRetention',cfg.CaptureRetentionDays||30);
     sv('c_captureMaxSize',cfg.CaptureMaxDirectorySizeMb||500);
@@ -1486,6 +1486,7 @@ function saveSettings(){
     SmtpPort:                  gn('c_smtpPort'),
     SmtpTo:                    gs('c_smtpTo'),
     EnableThreatIntel:         gc('c_enableTI'),
+    EnableIpReputation:        gc('c_ipRep'),
     EnableAutoCapture:         gc('c_autoCapture'),
     CaptureRetentionDays:      gn('c_captureRetention'),
     CaptureMaxDirectorySizeMb: gn('c_captureMaxSize'),

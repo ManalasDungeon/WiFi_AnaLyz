@@ -409,6 +409,7 @@ namespace WifiAnalyzerPro
                     SmtpTo        = _cfg.SmtpTo,
                     SmtpUseSsl    = _cfg.SmtpUseSsl,
                     _cfg.EnableThreatIntel,
+                    _cfg.EnableIpReputation,
                     OtxApiKey     = string.IsNullOrEmpty(_cfg.OtxApiKey)     ? "" : "***",
                     AbuseIpDbApiKey = string.IsNullOrEmpty(_cfg.AbuseIpDbApiKey) ? "" : "***",
                     _cfg.ChannelRecommendationThreshold,
@@ -494,6 +495,8 @@ namespace WifiAnalyzerPro
                 if (patch.SmtpTo != null)         current.SmtpTo   = patch.SmtpTo;
                 if (patch.EnableThreatIntel.HasValue)
                     current.EnableThreatIntel = patch.EnableThreatIntel.Value;
+                if (patch.EnableIpReputation.HasValue)
+                    current.EnableIpReputation = patch.EnableIpReputation.Value;
                 if (!string.IsNullOrEmpty(patch.OtxApiKey) && patch.OtxApiKey != "***")
                     current.OtxApiKey = patch.OtxApiKey;
                 if (!string.IsNullOrEmpty(patch.AbuseIpDbApiKey) && patch.AbuseIpDbApiKey != "***")
@@ -546,6 +549,7 @@ namespace WifiAnalyzerPro
             public int?    SmtpPort                { get; set; }
             public string  SmtpTo                  { get; set; }
             public bool?   EnableThreatIntel       { get; set; }
+            public bool?   EnableIpReputation       { get; set; }
             public string  OtxApiKey               { get; set; }
             public string  AbuseIpDbApiKey         { get; set; }
             public double? ChannelRecommendationThreshold { get; set; }

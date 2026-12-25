@@ -1,3 +1,5 @@
+using System;
+
 namespace WifiAnalyzerPro
 {
     /// <summary>IP- ja TCP-otsikoiden yhteinen luku. Tukee IPv4:ää ja IPv6:ta.</summary>
@@ -46,6 +48,26 @@ namespace WifiAnalyzerPro
                 return pos < data.Length;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Tunnistaa uuden lähtevän yhteyden: TCP SYN tai QUIC (UDP 443).
+        /// Palauttaa kohteen IP-osoitteen.
+        /// </summary>
+        public static bool TryGetNewConnection(byte[] data, int off, out string remoteIp)
+        {
+            remoteIp = null;
+            if (!TryGetTransport(data, off, out int protocol, out int t)) return false;
+            bool isNew = protocol switch
+            {
+                Tcp => t + 14 <= data.Length && (data[t + 13] & 0x12) == 0x02,  // SYN ilman ACKia
+                Udp => t + 4 <= data.Length && ((data[t + 2] << 8) | data[t + 3]) == 443,
+                _   => false
+            };
+            if (!isNew) return false;
+            remoteIp = new System.Net.IPAddress(data[off] >> 4 == 4
+                ? data.AsSpan(off + 16, 4) : data.AsSpan(off + 24, 16)).ToString();
+            return true;
         }
 
         /// <summary>TCP-hyötykuorman alku, tai -1.</summary>

@@ -53,6 +53,7 @@ namespace WifiAnalyzerPro
         private readonly RouterContainment      _routerContainment;
         private readonly BehaviorProfiler       _behavior;
         private readonly ThreatIntelClient      _threatIntel;
+        private readonly ConnectionWatcher      _connections = new();
         private readonly WifiHoneypot           _honeypot;
         private readonly EapolTracker           _eapolTracker = new EapolTracker();
         // ── v4.5 SensorManager ────────────────────────────────────
@@ -211,42 +212,8 @@ namespace WifiAnalyzerPro
 
                 // Uhkatiedustelu: tunnistamattomat, ei-blacklistatut domainit → TI API taustalla
                 if (!obs.IsBlacklisted && obs.ServiceName == null && _threatIntel != null)
-                    _threatIntel.EnqueueLookup(obs.Name, tiResult =>
-                    {
-                        int sev = tiResult.Level == ThreatLevel.Malicious ? 3 : 2;
-
-                        // Kootaan yksityiskohtainen hälytyskuvaus kaikista lähteistä
-                        var sb = new System.Text.StringBuilder();
-                        sb.Append($"TI ({tiResult.Source}): {tiResult.Level} — ");
-                        if (tiResult.PulseCount > 0)  sb.Append($"OTX={tiResult.PulseCount} ");
-                        if (tiResult.AbuseScore  > 0) sb.Append($"Abuse={tiResult.AbuseScore}% ");
-                        if (tiResult.VtMalicious > 0) sb.Append($"VT={tiResult.VtMalicious}/{tiResult.VtTotal} ");
-                        if (!string.IsNullOrEmpty(tiResult.Country))
-                            sb.Append($"[{tiResult.Country}] ");
-                        if (!string.IsNullOrEmpty(tiResult.Org))
-                            sb.Append($"{tiResult.Org} ");
-                        if (!string.IsNullOrEmpty(tiResult.BgpPrefix))
-                            sb.Append($"BGP={tiResult.BgpPrefix}/{tiResult.BgpOriginAsn} ");
-                        if (tiResult.IsVpn)     sb.Append("VPN ");
-                        if (tiResult.IsTor)     sb.Append("TOR ");
-                        if (tiResult.IsHosting) sb.Append("Hosting ");
-                        if (tiResult.Hops?.Count > 0)
-                            sb.Append($"({tiResult.Hops.Count} hyppyä)");
-
-                        string detail = sb.ToString().Trim();
-                        _alerts.Add("ThreatIntel", obs.Bssid ?? obs.SourceMac ?? "-", detail);
-                        _alertDispatcher?.SendAsync("ThreatIntel", obs.Name, detail, sev);
-
-                        if (sev == 3 && !string.IsNullOrEmpty(obs.SourceMac))
-                            TryBlock(obs.SourceMac, $"ThreatIntel: {obs.Name}");
-
-                        _tiHits.Enqueue(tiResult);
-                        _correlator.AddIndicator(
-                            obs.SourceMac ?? "", ThreatIndicator.ThreatIntelHit,
-                            _oui.Lookup(obs.SourceMac ?? ""));
-                        _db?.AddIncident("ThreatIntel", obs.SourceMac ?? "-", detail, sev);
-                        AppLogger.Log($"[TI] {obs.Name} [{tiResult.Level}] via {obs.SourceMac} — {detail}");
-                    });
+                    _threatIntel.EnqueueLookup(obs.Name,
+                        ti => ReportThreat(ti, obs.Name, obs.SourceMac, obs.Bssid));
             };
             _alertDispatcher = new SecurityAlertDispatcher(cfg);
 
@@ -331,6 +298,42 @@ namespace WifiAnalyzerPro
 
         public string GetOuiStatusLine()   => _oui.Status;
         public string GetBestChannelLine() => $"Suositeltu 2.4 GHz kanava: {_bestChannel2G}";
+
+        /// <summary>Vie uhkatiedustelun osuman hälytyksiin, tietokantaan ja estoon.</summary>
+        private void ReportThreat(ThreatIntelResult ti, string target, string sourceMac, string bssid)
+        {
+            int sev = ti.Level == ThreatLevel.Malicious ? 3 : 2;
+
+            // Kootaan yksityiskohtainen hälytyskuvaus kaikista lähteistä
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"TI ({ti.Source}): {target} {ti.Level} — ");
+            if (ti.PulseCount > 0)  sb.Append($"OTX={ti.PulseCount} ");
+            if (ti.AbuseScore  > 0) sb.Append($"Abuse={ti.AbuseScore}% ");
+            if (ti.VtMalicious > 0) sb.Append($"VT={ti.VtMalicious}/{ti.VtTotal} ");
+            if (!string.IsNullOrEmpty(ti.Country))
+                sb.Append($"[{ti.Country}] ");
+            if (!string.IsNullOrEmpty(ti.Org))
+                sb.Append($"{ti.Org} ");
+            if (!string.IsNullOrEmpty(ti.BgpPrefix))
+                sb.Append($"BGP={ti.BgpPrefix}/{ti.BgpOriginAsn} ");
+            if (ti.IsTor)     sb.Append("TOR ");
+            if (ti.Hops?.Count > 0)
+                sb.Append($"({ti.Hops.Count} hyppyä)");
+
+            string detail = sb.ToString().Trim();
+            _alerts.Add("ThreatIntel", bssid ?? sourceMac ?? "-", detail);
+            _alertDispatcher?.SendAsync("ThreatIntel", target, detail, sev);
+
+            if (sev == 3 && !string.IsNullOrEmpty(sourceMac))
+                TryBlock(sourceMac, $"ThreatIntel: {target}");
+
+            _tiHits.Enqueue(ti);
+            _correlator.AddIndicator(
+                sourceMac ?? "", ThreatIndicator.ThreatIntelHit,
+                _oui.Lookup(sourceMac ?? ""));
+            _db?.AddIncident("ThreatIntel", sourceMac ?? "-", detail, sev);
+            AppLogger.Log($"[TI] {target} [{ti.Level}] via {sourceMac} — {detail}");
+        }
 
         // ── Käynnistys ────────────────────────────────────────────
 
@@ -757,6 +760,14 @@ namespace WifiAnalyzerPro
             // EAPOL EtherType (0x888E) — behavioral PMKID-keräilymalli
             mgr.EapolFrameDetected += (clientMac, bssidMac) =>
                 _eapolTracker.RecordEapolFrame(clientMac, bssidMac);
+
+            // Tämän koneen omat uudet yhteydet → osoitteen maine (oletuksena pois päältä)
+            mgr.RemoteConnection += (remoteIp, sourceMac) =>
+            {
+                if (_threatIntel?.ChecksIpAddresses == true && _connections.ShouldCheck(remoteIp, sourceMac))
+                    _threatIntel.EnqueueIpLookup(remoteIp,
+                        ti => ReportThreat(ti, remoteIp, sourceMac, null));
+            };
 
             // ── v4.4 Uudet moduulit: tapahtumakytkennät ──────────────
 

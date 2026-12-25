@@ -91,6 +91,8 @@ namespace WifiAnalyzerPro
         event Action<RogueDhcpAlert>                RogueDhcpDetected;
         event Action<string, string, byte[], int>   ProbeRequestDetected;
         event Action<string, string>                EapolFrameDetected;
+        /// <summary>Uusi yhteys: (kohteen IP, lähettäjän MAC).</summary>
+        event Action<string, string>                RemoteConnection;
     }
 
     // ── Yhdistetty kattavuusyhteenveto ────────────────────────────
