@@ -300,7 +300,7 @@ namespace WifiAnalyzerPro
         }
 
         /// <summary>Lataa asetukset. Palauttaa false eikä koskaan oletuksia, jos tiedosto on viallinen.</summary>
-        public static bool TryLoad(string path, out WifiConfig cfg, out string error)
+        public static bool TryLoad(string path, out WifiConfig cfg, out string error, bool protect = true)
         {
             cfg = null; error = null;
             try
@@ -313,7 +313,7 @@ namespace WifiAnalyzerPro
                 if (cfg.UnreadableSecrets.Count > 0)
                     AppLogger.Log($"[Config] Ei voitu purkaa (toinen Windows-tili tai kone?): " +
                                   string.Join(", ", cfg.UnreadableSecrets.Keys));
-                ProtectSecrets(path, cfg.SecretScope);
+                if (protect) ProtectSecrets(path, cfg.SecretScope);
                 return true;
             }
             catch (JsonException ex)

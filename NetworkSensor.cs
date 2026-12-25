@@ -167,14 +167,11 @@ namespace WifiAnalyzerPro
             if (etherType == 0x86DD)
             {
                 Ipv6PacketDetected?.Invoke(data, ipOff, srcMac);
-                return;
             }
 
-            if (etherType != 0x0800) return; // vain IPv4
+            if (etherType != 0x0800 && etherType != 0x86DD) return;
             if (ipOff + 20 > data.Length) return;
 
-            byte ipVer = (byte)((data[ipOff] >> 4) & 0xF);
-            if (ipVer != 4) return;
 
             // ── DNS ──
             // Ei return:ia — sama paketti voi sisältää DNS-kyselyn JA DHCP-datan
@@ -188,8 +185,8 @@ namespace WifiAnalyzerPro
             if (sni != null)
             {
                 TlsSniDetected?.Invoke(sni, srcMac, "");
-                int tcpOff = TryGetTcpPayloadOffset(data, ipOff);
-                if (tcpOff > 0)
+                int tcpOff = IpPacket.TcpPayloadOffset(data, ipOff);
+                if (IpPacket.HasCompleteTlsRecord(data, tcpOff))
                 {
                     var ja3 = _ja3?.TryExtractJA3(data, srcMac, tcpOff);
                     if (ja3 != null)
@@ -201,7 +198,7 @@ namespace WifiAnalyzerPro
             }
 
             // ── DHCP (UDP 67/68) ──
-            TryHandleDhcp(data, ipOff, srcMac);
+            if (etherType == 0x0800) TryHandleDhcp(data, ipOff, srcMac);
         }
 
         // ── ARP-parsinta ──────────────────────────────────────────
@@ -328,17 +325,6 @@ namespace WifiAnalyzerPro
                        !desc.Contains("bluetooth") &&
                        !desc.Contains("virtual");
             });
-        }
-
-        private static int TryGetTcpPayloadOffset(byte[] data, int ipOff)
-        {
-            if (ipOff + 20 > data.Length) return -1;
-            if (data[ipOff + 9] != 6) return -1;
-            int ipHdrLen  = (data[ipOff] & 0x0F) * 4;
-            int tcpOff    = ipOff + ipHdrLen;
-            if (tcpOff + 20 > data.Length) return -1;
-            int tcpHdrLen = ((data[tcpOff + 12] >> 4) & 0xF) * 4;
-            return tcpOff + tcpHdrLen;
         }
 
         private static string FormatMac(byte[] data, int off)

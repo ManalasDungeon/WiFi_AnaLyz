@@ -55,22 +55,20 @@ namespace WifiAnalyzerPro
             try
             {
                 if (!File.Exists(path)) { Console.WriteLine($"Tiedostoa ei löydy: {path}"); return; }
-                // TryLoad salaa selväkieliset arvot, joten verrataan tilannetta ennen ja jälkeen
-                string before = File.ReadAllText(path);
-                if (!WifiConfigLoader.TryLoad(path, out var cfg, out var error))
+                if (!WifiConfigLoader.TryLoad(path, out var cfg, out var error, protect: false))
                 {
                     Console.WriteLine($"Asetuksia ei voitu lukea. {error}");
                     return;
                 }
-                bool changed = before != File.ReadAllText(path);
-                Console.WriteLine(changed
-                    ? $"Salaisuudet salattu: {Path.GetFullPath(path)}"
+                var names = SecretProtector.ProtectFile(path, cfg.SecretScope);
+                Console.WriteLine(names.Count > 0
+                    ? $"Salattiin tiedostoon {Path.GetFullPath(path)}: {string.Join(", ", names)}"
                     : "Ei salattavaa: tiedostossa ei ole selväkielisiä avaimia.");
                 if (cfg.UnreadableSecrets.Count > 0)
                     Console.WriteLine("Näitä ei voitu purkaa, kirjoita ne uudelleen: " +
                                       string.Join(", ", cfg.UnreadableSecrets.Keys));
             }
-            catch (Exception ex) { Console.WriteLine($"Virhe: {ex.Message}"); }
+            catch (Exception ex) { Console.WriteLine($"SALAUS EPÄONNISTUI, avaimet ovat yhä selväkielisinä: {ex.Message}"); }
         }
 
         static void Main(string[] args)
@@ -697,6 +695,7 @@ namespace WifiAnalyzerPro
             }
             catch (Exception ex)
             {
+                AppLogger.Log($"[Program] Pääsilmukka päättyi virheeseen: {ex}");
                 lock (_consoleLock) Console.WriteLine("\nVIRHE: " + ex.Message);
             }
             finally

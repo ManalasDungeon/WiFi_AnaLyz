@@ -715,10 +715,9 @@ namespace WifiAnalyzerPro
                     data,
                     payloadOffset,
                     srcMac);
-                return;
             }
 
-            if (etherType != 0x0800 ||
+            if ((etherType != 0x0800 && etherType != 0x86DD) ||
                 payloadOffset + 20 > data.Length)
                 return;
 
@@ -747,9 +746,9 @@ namespace WifiAnalyzerPro
             TlsSniDetected?.Invoke(sni, srcMac, "");
 
             int tcpPayloadOffset =
-                TryGetTcpPayloadOffset(data, payloadOffset);
+                IpPacket.TcpPayloadOffset(data, payloadOffset);
 
-            if (tcpPayloadOffset <= 0) return;
+            if (!IpPacket.HasCompleteTlsRecord(data, tcpPayloadOffset)) return;
 
             var ja3 = _ja3.TryExtractJA3(
                 data,
@@ -804,34 +803,6 @@ namespace WifiAnalyzerPro
                 senderIp,
                 targetIp,
                 senderIp == targetIp);
-        }
-
-        private static int TryGetTcpPayloadOffset(
-            byte[] data,
-            int ipOffset)
-        {
-            if (ipOffset + 20 > data.Length ||
-                data[ipOffset + 9] != 6)
-                return -1;
-
-            int ipHeaderLength =
-                (data[ipOffset] & 0x0F) * 4;
-
-            if (ipHeaderLength < 20)
-                return -1;
-
-            int tcpOffset = ipOffset + ipHeaderLength;
-            if (tcpOffset + 20 > data.Length)
-                return -1;
-
-            int tcpHeaderLength =
-                ((data[tcpOffset + 12] >> 4) & 0x0F) * 4;
-
-            if (tcpHeaderLength < 20 ||
-                tcpOffset + tcpHeaderLength > data.Length)
-                return -1;
-
-            return tcpOffset + tcpHeaderLength;
         }
 
         // ── Kattavuus ─────────────────────────────────────────────

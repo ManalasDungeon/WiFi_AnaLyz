@@ -31,6 +31,10 @@
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.*" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Chart.js 4 (MIT, ks. Assets/chart.LICENSE.md) -->
+    <EmbeddedResource Include="Assets\chart.umd.min.js" LogicalName="wifi_chart.js" />
+  </ItemGroup>
+  <ItemGroup>
     <Content Include="oui.csv">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

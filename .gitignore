@@ -376,3 +376,4 @@ captures/
 *.pcap
 *.etl
 *.pcapng
+wifi_chart.js
