@@ -22,7 +22,7 @@ namespace WifiAnalyzerPro
         private readonly ConcurrentDictionary<string, PassiveBeaconInfo> _beacons =
             new(StringComparer.OrdinalIgnoreCase);
 
-        public string Status => CaptureActive ? _status : "Kaappaus ei käytössä (onko Npcap asennettu?)";
+        public string Status => CaptureActive ? _status : $"Kaappaus {InactiveReason}";
         public event Action<PassiveBeaconInfo> BeaconReceived;
 
         /// <summary>Deauth/Disassoc-kehys havaittu — DeauthTracker kutsuu Record().</summary>
@@ -78,6 +78,20 @@ namespace WifiAnalyzerPro
 
         /// <summary>false, jos kaappauslaitetta ei saatu auki. Silloin kattavuutta ei väitetä olevan.</summary>
         public bool CaptureActive { get; set; } = true;
+        public string InactiveReason { get; set; } = "ei käytössä (onko Npcap asennettu?)";
+
+        /// <summary>Seuraa moottorin kaappausta, myös silloin kun se katkeaa tai vaihtaa sovitinta.</summary>
+        public void Follow(WifiAnalyzerEngine engine)
+        {
+            void Update()
+            {
+                LinkType       = engine.CaptureLinkType;
+                InactiveReason = engine.CaptureStatus;
+                CaptureActive  = engine.IsCapturing;
+            }
+            engine.CaptureStateChanged += Update;
+            Update();
+        }
 
         /// <summary>Pois päältä, kun Host-sensori analysoi saman liikenteen.</summary>
         public bool AnalyzeEthernet { get; set; } = true;

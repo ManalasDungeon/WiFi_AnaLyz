@@ -57,6 +57,9 @@ namespace WifiAnalyzerPro
             add => _detection.AnomalyDetected += value; remove => _detection.AnomalyDetected -= value;
         }
 
+        /// <summary>Kaappaus käynnistyi, katkesi tai palautui.</summary>
+        public event Action CaptureStateChanged;
+
         public WifiAnalyzerEngine(WifiConfig cfg)
         {
             string saveDir = string.IsNullOrWhiteSpace(cfg.SaveDirectory) ? "." : cfg.SaveDirectory;
@@ -88,6 +91,12 @@ namespace WifiAnalyzerPro
             _periodic     = new PeriodicTasks(_services, _apTracker, _detection, _channels, _mesh, _exporter);
 
             _portScanner.ScanCompleted += OnPortScanCompleted;
+            _alerts.Added          += SaveToHistory;
+            _capture.StateChanged  += () => CaptureStateChanged?.Invoke();
+            _capture.Lost          += (reason, last) => _alerts.Add("CaptureLost", "-",
+                $"Pakettivalvonta on poikki: {reason}. Viimeisin paketti klo {last:HH:mm:ss}. Yritetään uudelleen.");
+            _capture.Restored      += last => _alerts.Add("CaptureRestored", "-",
+                $"Pakettivalvonta toimii taas. Liikennettä ei valvottu klo {last:HH:mm:ss}–{DateTime.Now:HH:mm:ss}.");
 
             if (cfg.EnableLongTermExport)
                 try { _lteExporter = new LongTermExporter(cfg.SaveDirectory); }
@@ -140,7 +149,7 @@ namespace WifiAnalyzerPro
         {
             if (Interlocked.Exchange(ref _stopOnce, 1) != 0) return;
             try { _cts.Cancel(); } catch { }
-            _capture.Stop();
+            _capture.Stop(); // vasta peruutuksen jälkeen, muuten valvonta avaisi kaappauksen uudelleen
             try { _lteExporter?.Dispose(); } catch { }
         }
 
@@ -261,6 +270,20 @@ namespace WifiAnalyzerPro
         public List<IncidentRecord> GetRecentIncidents(int limit = 50)
             => _db?.GetRecentIncidents(limit) ?? new List<IncidentRecord>();
 
+        public List<IncidentRecord> GetHistory(int days, int minSeverity, bool includeResolved)
+            => _db?.GetRecentIncidents(200, days: days, minSeverity: minSeverity, includeResolved: includeResolved)
+               ?? new List<IncidentRecord>();
+        public void ResolveIncident(long id)          => _db?.ResolveIncident(id);
+        public void ResolveIncidentsUpTo(long lastId) => _db?.ResolveIncidentsUpTo(lastId);
+        public bool RenameDevice(string mac, string name) => _db?.RenameDevice(mac, name) ?? false;
+
+        private void SaveToHistory(AlertEntry a)
+        {
+            if (!AlertSeverity.BelongsToHistory(a.Type)) return;
+            try { _db?.AddIncident(a.Type, a.Bssid, a.Message, a.Severity); }
+            catch (Exception ex) { AppLogger.Log($"[DB] Historia: {ex.Message}"); }
+        }
+
         public List<BaselineDevice> GetBaselineDevices()
             => _db?.GetAllDevices() ?? new List<BaselineDevice>();
 
@@ -314,7 +337,6 @@ namespace WifiAnalyzerPro
                              $"({PortScanner.FormatPorts(result.NewPorts)})";
                 _alerts.Add("NewPort", result.MacAddress, msg);
                 _alertDispatcher?.SendAsync("Uusi portti", result.MacAddress, msg, 2);
-                _db?.AddIncident("NewPort", result.MacAddress, msg, 2);
                 AppLogger.Log($"[PortScan] {msg}");
             }
         }
@@ -412,7 +434,7 @@ namespace WifiAnalyzerPro
                 RouterBlockLog    = _routerContainment.GetBlockLog().AsEnumerable().Reverse().Take(20).ToList(),
                 MeshGroups        = _mesh.GetMeshGroups(),
                 RecentRoaming     = _mesh.GetRecentRoaming(15),
-                RecentIncidents   = GetRecentIncidents(20),
+                RecentIncidents   = GetRecentIncidents(1), // selain hakee historian, kun uusin vaihtuu
                 BaselineDevices   = GetBaselineDevices(),
                 PortScanResults   = _portScanner.GetAllCached(),
                 TotalDevices      = _db?.DeviceCount() ?? 0,

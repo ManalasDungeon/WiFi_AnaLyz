@@ -102,6 +102,7 @@ namespace WifiAnalyzerPro
         public DateTime Time    { get; set; }
         public string   Type    { get; set; }
         public string   Bssid   { get; set; }
+        public int      Severity { get; set; }
         public string   Message { get; set; }
     }
 

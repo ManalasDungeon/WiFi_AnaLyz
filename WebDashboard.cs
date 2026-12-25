@@ -28,6 +28,25 @@ namespace WifiAnalyzerPro
         public Func<string, string, System.Threading.Tasks.Task> OnScanDevice { get; set; }
         // Callback laitteen merkitsemiseen luotetuksi
         public Action<string, bool> OnTrustDevice { get; set; }
+        /// <summary>(MAC, nimi). Palauttaa false, jos laitetta ei tunneta.</summary>
+        public Func<string, string, bool> OnRenameDevice { get; set; }
+        /// <summary>(päivät, vähimmäisvakavuus, myös kuitatut)</summary>
+        public Func<int, int, bool, List<IncidentRecord>> GetHistory { get; set; }
+        public Action<long> OnResolveIncident { get; set; }
+        public Action<long> OnResolveIncidentsUpTo { get; set; }
+
+        /// <summary>Kytkee dashboardin toiminnot moottoriin.</summary>
+        public void ConnectTo(WifiAnalyzerEngine engine)
+        {
+            OnConfigChanged        = engine.ApplyConfig;
+            OnScanDevice           = (ip, mac) => engine.ScanDeviceAsync(ip, mac);
+            OnTrustDevice          = (mac, trusted) => engine.TrustDevice(mac, trusted);
+            OnStartPcap            = reason => engine.StartManualPcap(reason);
+            OnRenameDevice         = engine.RenameDevice;
+            GetHistory             = engine.GetHistory;
+            OnResolveIncident      = engine.ResolveIncident;
+            OnResolveIncidentsUpTo = engine.ResolveIncidentsUpTo;
+        }
         // Callback manuaalisen PCAP-nauhoituksen käynnistämiseen
         public Func<string, bool> OnStartPcap { get; set; }
 
@@ -313,6 +332,9 @@ namespace WifiAnalyzerPro
                     case "/api/devices":     HandleDevices(ctx); break;
                     case "/api/trust":       HandleTrust(ctx);   break;
                     case "/api/pcap":        HandlePcap(ctx);    break;
+                    case "/api/device-name": HandleRename(ctx);  break;
+                    case "/api/history":     HandleHistory(ctx); break;
+                    case "/api/history/resolve": HandleResolve(ctx); break;
                     case "/metrics":         HandleMetrics(ctx); break;
                     case "/wifi_report.css": WriteResponse(ctx, ReportExporter.GetDashboardCssPublic(), "text/css; charset=utf-8"); break;
                     case "/" + ReportExporter.ChartFile: HandleChartJs(ctx); break;
@@ -751,6 +773,49 @@ namespace WifiAnalyzerPro
             {
                 SendJson(ctx, JsonSerializer.Serialize(new { error = ex.Message }), 500);
             }
+        }
+
+        /// <summary>Lukee POST-pyynnön kentät. Palauttaa null ja vastaa virheellä, jos pyyntö ei kelpaa.</summary>
+        private Dictionary<string, string> ReadPost(HttpListenerContext ctx)
+        {
+            if (ctx.Request.HttpMethod != "POST")
+            { ctx.Response.StatusCode = 405; ctx.Response.Close(); return null; }
+            try
+            {
+                using var reader = new System.IO.StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                var req = JsonSerializer.Deserialize<Dictionary<string, string>>(reader.ReadToEnd());
+                if (req != null) return req;
+            }
+            catch (JsonException) { }
+            SendJson(ctx, "{\"error\":\"Virheellinen pyyntö\"}", 400);
+            return null;
+        }
+
+        private void HandleRename(HttpListenerContext ctx)
+        {
+            var req = ReadPost(ctx);
+            if (req == null) return;
+            bool ok = OnRenameDevice?.Invoke(req.GetValueOrDefault("mac"), req.GetValueOrDefault("name")) == true;
+            SendJson(ctx, ok ? "{\"status\":\"ok\"}" : "{\"error\":\"Laitetta ei löydy\"}", ok ? 200 : 404);
+        }
+
+        private void HandleHistory(HttpListenerContext ctx)
+        {
+            var q = ctx.Request.QueryString;
+            int days = int.TryParse(q["days"], out int d) ? Math.Clamp(d, 1, 90) : 7;
+            int sev  = int.TryParse(q["severity"], out int v) ? Math.Clamp(v, 1, 3) : 1;
+            var list = GetHistory?.Invoke(days, sev, q["resolved"] == "1") ?? new List<IncidentRecord>();
+            SendJson(ctx, JsonSerializer.Serialize(list));
+        }
+
+        private void HandleResolve(HttpListenerContext ctx)
+        {
+            var req = ReadPost(ctx);
+            if (req == null) return;
+            if      (long.TryParse(req.GetValueOrDefault("id"),   out long id))   OnResolveIncident?.Invoke(id);
+            else if (long.TryParse(req.GetValueOrDefault("upTo"), out long upTo)) OnResolveIncidentsUpTo?.Invoke(upTo);
+            else { SendJson(ctx, "{\"error\":\"id tai upTo puuttuu\"}", 400); return; }
+            SendJson(ctx, "{\"status\":\"ok\"}");
         }
 
         private void SendJson(HttpListenerContext ctx, string json, int status = 200)

@@ -432,7 +432,7 @@ namespace WifiAnalyzerPro
                 string vendor = _oui.LookupAccessPoint(bssid);
                 bool isNew = _db.UpsertDevice(bssid, vendor, "", ssid);
                 if (isNew)
-                    _db.AddIncident("NewDevice", bssid, $"Uusi AP: '{ssid}' {bssid} ({vendor}) CH{channel}", 1);
+                    _db.AddIncident("NewAP", bssid, $"Uusi AP: '{ssid}' {bssid} ({vendor}) CH{channel}", 1);
                 return isNew;
             }
             catch (Exception ex) { AppLogger.Log($"[DB] {ex.Message}"); return firstThisSession; }

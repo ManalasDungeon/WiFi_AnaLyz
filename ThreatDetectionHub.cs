@@ -245,7 +245,6 @@ namespace WifiAnalyzerPro
                     _alertDispatcher?.SendAsync("JA3-osuma", srcMac, msg, 2);
                     _correlator.AddIndicator(srcMac, ThreatIndicator.ThreatIntelHit,
                         _oui.Lookup(srcMac));
-                    _db?.AddIncident("JA3Malware", srcMac, msg, 2);
                 }
                 _ja3Results.Enqueue(result);
                 _detectorManager.DispatchTls(sni, srcMac, ja3Hash, null);
@@ -295,7 +294,6 @@ namespace WifiAnalyzerPro
                                      $"({_oui.Lookup(senderMac)}) IP={senderIp}";
                         _alerts.Add("NewDevice", senderMac, msg);
                         _alertDispatcher?.SendAsync("Uusi laite", senderMac, msg, 1);
-                        _db.AddIncident("NewDevice", senderMac, msg, 1);
                         AppLogger.Log($"[Baseline] {msg}");
                     }
                 }
@@ -400,7 +398,7 @@ namespace WifiAnalyzerPro
             int sev = ti.Level == ThreatLevel.Malicious ? 3 : ti.IsLowRisk ? 1 : 2;
             string type   = ti.IsLowRisk ? "ThreatIntelLow" : "ThreatIntel";
             string detail = DescribeThreat(ti);
-            _alerts.Add(type, bssid ?? sourceMac ?? "-", detail, cooldownKey: target);
+            _alerts.Add(type, bssid ?? sourceMac ?? "-", detail, cooldownKey: target, severity: sev);
             _alertDispatcher?.SendAsync(type, target, detail, sev);
 
             if (sev == 3 && !string.IsNullOrEmpty(sourceMac))
@@ -412,7 +410,6 @@ namespace WifiAnalyzerPro
                 _correlator.AddIndicator(
                     sourceMac ?? "", ThreatIndicator.ThreatIntelHit,
                     _oui.Lookup(sourceMac ?? ""));
-            _db?.AddIncident(type, sourceMac ?? "-", detail, sev);
             AppLogger.Log($"[TI] {target} [{ti.Level}] via {sourceMac} — {detail}");
         }
 
@@ -451,11 +448,10 @@ namespace WifiAnalyzerPro
             foreach (var (bssid, msg, isBroadcast) in storms)
             {
                 string type = isBroadcast ? "DeauthBroadcast" : "DeauthStorm";
-                _alerts.Add(type, bssid, msg);
-
-                // Ulkoinen hälytys — broadcast ja PMF-varmennettu = kriittisin
+                // Broadcast ja PMF-varmennettu = kriittisin
                 int sev = isBroadcast || msg.Contains("VARMENNETTU") ? 3 :
                           msg.Contains("TODENN") ? 2 : 1;
+                _alerts.Add(type, bssid, msg, severity: sev);
                 _alertDispatcher?.SendAsync(type, bssid, msg, sev);
                 // Ei estoa: deauth-kehyksen lähettäjä on väärennetty, joten osoite kuuluu
                 // hyökkäyksen kohteelle eli yleensä omalle tukiasemalle.
@@ -472,7 +468,6 @@ namespace WifiAnalyzerPro
             _alertDispatcher?.SendAsync("Rogue RA", alert.SrcMac, alert.Detail, 3);
             _correlator.AddIndicator(alert.SrcMac, ThreatIndicator.ArpPoisoning,
                 _oui.Lookup(alert.SrcMac));
-            _db?.AddIncident("RogueRA", alert.SrcMac, alert.Detail, 3);
         }
 
         private void OnRogueDhcp6(Dhcp6Alert alert)
@@ -481,7 +476,6 @@ namespace WifiAnalyzerPro
             _alertDispatcher?.SendAsync("Rogue DHCPv6", alert.ServerMac, alert.Detail, 3);
             _correlator.AddIndicator(alert.ServerMac, ThreatIndicator.RogueDhcp,
                 _oui.Lookup(alert.ServerMac));
-            _db?.AddIncident("RogueDHCPv6", alert.ServerMac, alert.Detail, 3);
         }
 
         /// <summary>
@@ -492,7 +486,7 @@ namespace WifiAnalyzerPro
         {
             if (r == null || string.IsNullOrEmpty(r.MacAddress)) return;
 
-            _alerts.Add(r.AlertCategory ?? "Custom", r.MacAddress, r.Detail);
+            _alerts.Add(r.AlertCategory ?? "Custom", r.MacAddress, r.Detail, severity: Math.Clamp(r.Severity, 1, 3));
             _alertDispatcher?.SendAsync(r.DetectorName ?? "Detektori",
                 r.MacAddress, r.Detail, r.Severity);
 

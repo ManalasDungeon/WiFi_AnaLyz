@@ -47,6 +47,9 @@ WifiAnalyzerPro on Windows-komentorivisovellus joka yhdistää aktiivisen WLAN-s
 - **AlienVault OTX** — tuntemattomien domainien automaattinen tarkistus
 - **VirusTotal** — verkkotunnusten maine
 - **IP-osoitteiden maine (oletuksena pois)** — arvioi julkiset osoitteet, joihin tämä kone ottaa yhteyden; muiden laitteiden liikennettä ei tarkisteta. Hälytys kertoo ohjelman ja palvelimen; suurten pilvipalvelujen rajatapaukset merkitään matalaksi riskiksi
+- **Hälytyshistoria** — 90 päivää, suodatus vakavuuden mukaan ja kuittaus
+- **Laitteiden nimet** — omat nimet MAC-osoitteiden tilalle hälytyksiin ja historiaan
+- **Kaappauksen palautuminen** — avaa kaappauksen uudelleen lepotilan tai katkoksen jälkeen ja kertoo, milloin valvonta oli poikki
 - **L1-muisticache** 24 h TTL + rate limiter + in-flight deduplication
 - **Automaattinen eristys** — Malicious-löydös → RouterContainment → MAC-esto sekunnissa
 
@@ -314,6 +317,7 @@ Kaikki muu on .NET:n vakiokirjastoa — ei ylimääräisiä riippuvuuksia.
 ```
 WifiAnalyzerPro/
 ├── AccessPointTracker.cs    Tukiasemat, roaming, Evil Twin -vertailu, pisteytys
+├── AlertSeverity.cs         Vakavuudet ja historiaan tallennettavat tyypit
 ├── AlertManager.cs          Hälytykset, cooldown, webhook
 ├── BehaviorProfiler.cs      Behavioral IDS, 24h baseline
 ├── BlockEnforcer.cs         Observe / Recommend / Enforce, suojatut laitteet
@@ -333,6 +337,7 @@ WifiAnalyzerPro/
 ├── HiddenNodeTracker.cs     RTS/CTS + DNS/TLS SNI kaappaus
 ├── ILogger.cs               Lokiabstraktio (FileLogger/DebugLogger)
 ├── LongTermExporter.cs      Append-only CSV pitkäaikaiseen seurantaan
+├── LoopGuard.cs             Pitää pääsilmukan käynnissä virheistä huolimatta
 ├── Models.cs                Kaikki datatyypit
 ├── OuiDatabase.cs           MAC-valmistajatietokanta
 ├── PassiveChannelScanner.cs Npcap 802.11-kehysparsinta

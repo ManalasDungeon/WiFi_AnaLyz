@@ -87,6 +87,7 @@ namespace WifiAnalyzerPro
                     directory:     System.IO.Path.Combine(exeDir, "logs"),
                     baseName:      "wifi_analyzer",
                     retentionDays: 7));
+                CrashLog.Install();
 
                 if (configError != null) AppLogger.Log($"[Service] ASETUKSET VIALLISET, käytetään oletuksia: {configError}");
                 AppLogger.Log($"[Service] Konfiguraatio ladattu: port={cfg.WebDashboardPort}");
@@ -121,8 +122,7 @@ namespace WifiAnalyzerPro
                 engine.AttachPacketProcessor(
                     (data, ts) => passiveScanner.ProcessPacket(data, ts));
                 engine.Start();   // puuttui: palvelu ei kaapannut mitään
-                passiveScanner.LinkType = engine.CaptureLinkType;
-                passiveScanner.CaptureActive = engine.IsCapturing;
+                passiveScanner.Follow(engine);
 
                 AppLogger.Log("[Service] Kaappaus käynnistetty");
 
@@ -132,10 +132,7 @@ namespace WifiAnalyzerPro
                         () => engine.BuildDashboardData(
                                   engine.GetAnalysisSnapshot(),
                                   speedMonitor.GetLatest()));
-                    dashboard.OnConfigChanged = newCfg => engine.ApplyConfig(newCfg);
-                    dashboard.OnScanDevice    = (ip, mac) => engine.ScanDeviceAsync(ip, mac);
-                    dashboard.OnTrustDevice   = (mac, trusted) => engine.TrustDevice(mac, trusted);
-                    dashboard.OnStartPcap     = reason => engine.StartManualPcap(reason);
+                    dashboard.ConnectTo(engine);
                     dashboard.Start();
                     AppLogger.Log($"[Service] Dashboard: http://localhost:{cfg.WebDashboardPort}");
                 }
@@ -145,24 +142,29 @@ namespace WifiAnalyzerPro
                     newCfg =>
                     {
                         engine.ApplyConfig(newCfg);
+                        dashboard?.ApplyConfig(newCfg);
                         AppLogger.Log("[Service] Konfiguraatio ladattu uudelleen");
                     });
 
                 AppLogger.Log("[Service] Pääsilmukka käynnistyy");
 
+                var guard = new LoopGuard();
                 while (!ct.IsCancellationRequested)
                 {
+                    TimeSpan pause = TimeSpan.FromSeconds(4);
                     try
                     {
                         engine.Update();
                         var snap = engine.GetAnalysisSnapshot();
-                        engine.RunPeriodicSideEffects(snap);
-                        engine.SaveJsonReportThrottled(snap);
-                        dashboard?.Push(engine.BuildDashboardData(snap, speedMonitor.GetLatest()));
-                        await Task.Delay(TimeSpan.FromSeconds(4), ct).ConfigureAwait(false);
+                        guard.Run("Ajastetut työt", () => engine.RunPeriodicSideEffects(snap));
+                        guard.Run("Raportti",       () => engine.SaveJsonReportThrottled(snap));
+                        guard.Run("Dashboard",      () => dashboard?.Push(engine.BuildDashboardData(snap, speedMonitor.GetLatest())));
+                        guard.RoundSucceeded();
                     }
+                    catch (Exception ex) { pause = guard.RoundFailed(ex); }
+
+                    try { await Task.Delay(pause, ct).ConfigureAwait(false); }
                     catch (OperationCanceledException) { break; }
-                    catch (Exception ex) { AppLogger.Log($"[Service] Silmukka: {ex.Message}"); }
                 }
             }
             catch (Exception ex)

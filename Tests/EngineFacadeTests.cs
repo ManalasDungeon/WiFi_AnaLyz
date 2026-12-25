@@ -108,6 +108,61 @@ namespace WifiAnalyzerPro.Tests
         }
 
         [Fact]
+        public void SeriousAlerts_AreStoredInHistoryAndSurviveRestart()
+        {
+            var (e, s) = Create();
+            s.Dhcp(Rogue);
+            for (int i = 0; i < 60; i++) s.Deauth(Rogue);
+            e.Update();
+            e.Dispose();
+            var (again, _) = Create();
+            var history = again.GetHistory(7, 3, false);
+            Assert.Contains(history, i => i.Category == "RogueDhcp" && i.Severity == 3);
+            Assert.Contains(history, i => i.Category.StartsWith("Deauth"));
+        }
+
+        [Fact]
+        public void History_FiltersAndAcknowledges()
+        {
+            var (e, s) = Create();
+            s.Arp(Client, "192.168.1.20"); // uusi laite, vakavuus 1
+            s.Dhcp(Rogue);                 // vakavuus 3
+            Assert.Equal(2, e.GetHistory(7, 1, false).Count);
+            var serious = Assert.Single(e.GetHistory(7, 3, false));
+            e.ResolveIncident(serious.Id);
+            Assert.Empty(e.GetHistory(7, 3, false));
+            Assert.Single(e.GetHistory(7, 3, true));
+            e.ResolveIncidentsUpTo(long.MaxValue);
+            Assert.Empty(e.GetHistory(7, 1, false));
+        }
+
+        [Fact]
+        public void AdviceIsNotStoredInHistory()
+        {
+            var (e, _) = Create();
+            e.AddAlert("ChannelRecommendation", Client, "Vaihda kanavaa");
+            Assert.Single(e.GetAlerts());
+            Assert.Empty(e.GetHistory(7, 1, true));
+        }
+
+        [Fact]
+        public void DeviceName_IsStoredCleanedAndKeptOnUpdate()
+        {
+            var (e, s) = Create();
+            string Name() => Assert.Single(e.GetBaselineDevices()).Name;
+            s.Arp(Client, "192.168.1.20");
+            Assert.True(e.RenameDevice(Client, "  Olohuoneen\n TV <b> "));
+            Assert.Equal("Olohuoneen TV <b>", Name());   // merkit suojataan vasta sivulla
+            s.Arp(Client, "192.168.1.21");
+            Assert.Equal("Olohuoneen TV <b>", Name());
+            Assert.True(e.RenameDevice(Client, new string('x', 200)));
+            Assert.Equal(60, Name().Length);
+            Assert.True(e.RenameDevice(Client, ""));
+            Assert.Null(Name());
+            Assert.False(e.RenameDevice("02:00:00:00:00:FF", "ei ole"));
+        }
+
+        [Fact]
         public void DeauthStorm_RaisesAttackLevelAfterUpdate()
         {
             var (e, s) = Create();
@@ -254,10 +309,11 @@ namespace WifiAnalyzerPro.Tests
             int at = js.IndexOf("Object.assign(window,{", StringComparison.Ordinal);
             Assert.True(at > 0);
             var published = js[(at + 22)..js.IndexOf('}', at)].Split(',').Select(x => x.Trim()).ToHashSet();
-            var used = System.Text.RegularExpressions.Regex.Matches(html + js, @"onclick=\\?[""'](?:if\([^)]*\))?(\w+)\(")
+            var used = System.Text.RegularExpressions.Regex.Matches(html + js, @"on(?:click|change)=\\?[""'](?:if\([^)]*\))?(\w+)\(")
                 .Select(m => m.Groups[1].Value).Distinct().ToList();
             Assert.Contains("openSettings", used);
             Assert.Contains("scanDevice", used);
+            Assert.Contains("loadHistory", used);
             Assert.Empty(used.Where(f => !published.Contains(f)));
         }
     }

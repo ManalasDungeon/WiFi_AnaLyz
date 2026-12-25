@@ -47,6 +47,9 @@ WifiAnalyzerPro is a Windows console application with a live web dashboard. It s
 - **AlienVault OTX** — automatic lookup for unknown domains
 - **VirusTotal** — domain reputation
 - **IP reputation (off by default)** — scores the public addresses this computer connects to; other devices' traffic is never looked up. Alerts name the program and server; borderline hits at large cloud providers are marked low risk
+- **Alert history** — 90 days, filtered by severity, with acknowledgement
+- **Device names** — your own names replace MAC addresses in alerts and history
+- **Capture recovery** — reopens capture after sleep or an outage and reports when monitoring was down
 - **L1 memory cache** with 24 h TTL + rate limiter + in-flight deduplication
 - **Automatic containment** — optional router MAC block (`EnforcementMode`); own devices and the gateway are never blocked
 
@@ -313,6 +316,7 @@ Everything else uses the .NET standard library — no unnecessary dependencies.
 ```
 WifiAnalyzerPro/
 ├── AccessPointTracker.cs    Access points, roaming, Evil Twin check, scoring
+├── AlertSeverity.cs         Severity levels and which alerts go to history
 ├── AlertManager.cs          Alerts, cooldown, webhook dispatch
 ├── BehaviorProfiler.cs      Behavioral IDS, 24h baseline, ring buffer
 ├── BlockEnforcer.cs         Observe / Recommend / Enforce, protected devices
@@ -332,6 +336,7 @@ WifiAnalyzerPro/
 ├── HiddenNodeTracker.cs     RTS/CTS + DNS/TLS SNI capture
 ├── ILogger.cs               Logging abstraction (File/Debug)
 ├── LongTermExporter.cs      Append-only CSV for long-term tracking
+├── LoopGuard.cs             Keeps the main loop running after errors
 ├── Models.cs                All data types
 ├── OuiDatabase.cs           MAC vendor lookup
 ├── PassiveChannelScanner.cs Npcap 802.11 frame parsing

@@ -163,7 +163,7 @@ namespace WifiAnalyzerPro
         public static void Log(string message)
         {
             _logger.Log(message);
-            Console.WriteLine(message);
+            try { Console.WriteLine(message); } catch { } // konsolia ei aina ole
         }
     }
 }
