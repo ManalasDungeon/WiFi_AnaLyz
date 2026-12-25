@@ -1,0 +1,35 @@
+name: Build and test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Windows tarvitaan: ohjelma käyttää WLAN API:a ja DPAPI:a
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore WiFi_AnaLyz.slnx
+
+      - name: Build
+        run: dotnet build WiFi_AnaLyz.slnx -c Release --no-restore
+
+      - name: Test
+        run: dotnet test Tests/WifiAnalyzerPro.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"

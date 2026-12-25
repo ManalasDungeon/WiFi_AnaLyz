@@ -19,8 +19,12 @@ namespace WifiAnalyzerPro
         public string   Kind        { get; set; }
         public string   SourceMac   { get; set; }
         public string   TargetSsid  { get; set; }
-        /// <summary>100 % varmuus — jokainen osuma on tahallinen.</summary>
-        public int      Confidence  { get; set; } = 100;
+        /// <summary>
+        /// Luottamustaso 0–100. ProbeRequest = 30 (matala — laite voi etsiä
+        /// aiemmin tallennettua saman nimistä verkkoa). Connection = 70 (keski).
+        /// Korkea luottamus vaatii useamman indikaattorin korrelaation.
+        /// </summary>
+        public int      Confidence  { get; set; } = 30;
         public string   Detail      { get; set; }
     }
 
@@ -29,9 +33,10 @@ namespace WifiAnalyzerPro
     /// yhdistää haamutukiasemiin (decoy SSID:iin).
     ///
     /// Toimintaperiaate:
-    ///   Normaali käyttäjä ei koskaan yhdistä tuntemattomaan
-    ///   verkkoon — jokainen osuma on 100 % tahallista toimintaa tai
-    ///   haittaohjelmaa. Ei vääriä positiivisia.
+    ///   Probe Request -osuma on matalan luottamuksen indikaattori (30) —
+    ///   normaali laite voi etsiä aiemmin tallennettua saman nimistä verkkoa
+    ///   (NETGEAR, Linksys jne. ovat yleisiä nimiä). Korkea luottamus vaatii
+    ///   useamman indikaattorin korrelaation (yhteys + liikenne + ThreatCorrelator).
     ///
     /// Tasot:
     ///   1) Passiivinen (oletus): Seuraa 802.11 Probe Request -kehyksiä (subtype 4)
@@ -139,7 +144,7 @@ namespace WifiAnalyzerPro
                 SourceMac  = senderMac,
                 TargetSsid = _softApSsid,
                 Detail     = $"Deauth lähetetty decoy AP:lle ({_softApBssid})",
-                Confidence = 100
+                Confidence = 70   // Keski-korkea: deauth voi olla myös roaming
             }, senderMac);
         }
 

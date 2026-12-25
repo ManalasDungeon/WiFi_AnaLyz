@@ -10,7 +10,7 @@ namespace WifiAnalyzerPro
     public class ChannelAnalyzer
     {
         private const int OverlapRange24G    = 4;
-        private const int OverlapRange5GPlus = 1;
+        private const int OverlapRange5GPlus = 4; // 5 GHz kanavanumeroväli on 4 (36→40→44→48)
 
         private readonly Dictionary<int, Queue<double>> _hourlyInterference = new();
         private readonly object                        _hourlyLock          = new();
@@ -94,7 +94,8 @@ namespace WifiAnalyzerPro
             if (channel >= 36 && channel <= 177) return "5 GHz";
 
             string p = (phy ?? "").ToUpperInvariant();
-            bool isHighEnd = p.Contains("BE") || p.Contains("AX");
+            // ManagedNativeWifi palauttaa nimet "He" (Wi-Fi 6) ja "Eht" (Wi-Fi 7).
+            bool isHighEnd = p.Contains("BE") || p.Contains("AX") || p == "HE" || p == "EHT";
 
             // 3) 6 GHz: kanavat välillä 15–35 (eivät ole valideja 2.4 GHz:llä)
             //    tai > 177 yhdessä Wi-Fi 6E/7 PHY:n kanssa.

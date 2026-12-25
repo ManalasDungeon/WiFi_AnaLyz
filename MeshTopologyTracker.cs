@@ -98,7 +98,19 @@ namespace WifiAnalyzerPro
                 var apList = grp.ToList();
                 var group  = _groups.GetOrAdd(grp.Key, k => new MeshGroup { Ssid = k });
 
-                group.IsMesh    = apList.Count >= 2;
+                // Mesh-luokittelu: pelkkä sama SSID usealla AP:lla ei riitä —
+                // tavallinen enterprise ESS, extender tai dual-band reititin näyttää samalta.
+                // Vaatimus: joko havaittua roamingia TAI 802.11r/k/v/be PHY-tuki.
+                bool hasRoaming = _history.Any(ev =>
+                    apList.Any(a => a.Bssid == ev.FromBssid) &&
+                    apList.Any(a => a.Bssid == ev.ToBssid));
+                bool hasMeshPhy = apList.Any(a =>
+                {
+                    var p = (a.Phy ?? "").ToUpperInvariant();
+                    return p.Contains("BE") || p.Contains("AX") || p.Contains("AC") ||
+                           p == "VHT" || p == "HE" || p == "EHT";
+                });
+                group.IsMesh    = apList.Count >= 2 && (hasRoaming || hasMeshPhy);
                 group.UpdatedAt = DateTime.Now;
 
                 // KORJAUS 4: lasketaan roaming-kerrat etukäteen Dictionary:iin

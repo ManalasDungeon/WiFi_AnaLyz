@@ -24,7 +24,8 @@ namespace WifiAnalyzerPro
         private const ushort MajorVer    = 2;
         private const ushort MinorVer    = 4;
         private const int    Snaplen     = 65535;
-        private const uint   LinkType    = 127;          // IEEE 802.11 + radiotap
+        /// <summary>Kaappauksen linkkityyppi: 1 = Ethernet, 127 = 802.11 + radiotap.</summary>
+        public int LinkType { get; set; } = 127;
 
         private readonly string _dir;
         private readonly int    _durationSec;
@@ -58,6 +59,10 @@ namespace WifiAnalyzerPro
                 return null;
             }
 
+            // Kasvatetaan laskuria ENNEN Task.Run:ia — muuten useampi säie voi
+            // läpäistä ylläolevan tarkistuksen samanaikaisesti.
+            Interlocked.Increment(ref _activeCount);
+
             string macSafe    = (triggerMac ?? "unknown")
                 .Replace(":", "").Replace("-", "").ToUpperInvariant();
             string reasonSafe = SanitizeFileName(reason ?? "trigger");
@@ -78,7 +83,7 @@ namespace WifiAnalyzerPro
             Action<Action<byte[], DateTime>> attach,
             Action<Action<byte[], DateTime>> detach)
         {
-            Interlocked.Increment(ref _activeCount);
+            // _activeCount kasvatettiin jo ennen Task.Run:ia — ei kasvateta uudelleen
             var cts = new CancellationTokenSource(TimeSpan.FromSeconds(_durationSec));
 
             try
@@ -112,9 +117,16 @@ namespace WifiAnalyzerPro
                     catch { }
                 };
 
+                // Handler irrotetaan finally-lohkossa — myös poikkeustilanteessa
                 attach(handler);
-                cts.Token.WaitHandle.WaitOne();
-                detach(handler);
+                try
+                {
+                    cts.Token.WaitHandle.WaitOne();
+                }
+                finally
+                {
+                    detach(handler);
+                }
 
                 AppLogger.Log($"[PCAP] Valmis: {path}  ({bytesWritten / 1024} Kt)");
             }
@@ -137,7 +149,7 @@ namespace WifiAnalyzerPro
 
         // ── libpcap-muoto ─────────────────────────────────────────
 
-        private static void WritePcapHeader(BinaryWriter w)
+        private void WritePcapHeader(BinaryWriter w)
         {
             w.Write(PcapMagic);     // magic number
             w.Write(MajorVer);      // version_major
@@ -145,7 +157,7 @@ namespace WifiAnalyzerPro
             w.Write(0);             // thiszone (UTC)
             w.Write(0u);            // sigfigs
             w.Write((uint)Snaplen); // snaplen
-            w.Write(LinkType);      // network (127 = 802.11 + radiotap)
+            w.Write((uint)LinkType);
             w.Flush();
         }
 
@@ -168,7 +180,7 @@ namespace WifiAnalyzerPro
 
         // ── MAC-suodatin ──────────────────────────────────────────
 
-        private static bool MatchesMac(byte[] pkt, string filterMac)
+        private bool MatchesMac(byte[] pkt, string filterMac)
         {
             if (string.IsNullOrEmpty(filterMac) || filterMac == "unknown")
                 return true;
@@ -182,6 +194,10 @@ namespace WifiAnalyzerPro
                     target[i] = Convert.ToByte(raw.Substring(i * 2, 2), 16);
             }
             catch { return false; }
+
+            if (LinkType == 1)
+                return pkt.Length >= 12 &&
+                       (pkt.AsSpan(0, 6).SequenceEqual(target) || pkt.AsSpan(6, 6).SequenceEqual(target));
 
             if (pkt.Length < 4) return false;
             int rtLen = pkt[2] | (pkt[3] << 8);

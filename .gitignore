@@ -361,3 +361,18 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# WifiAnalyzerPro: asetukset (salasanat, API-avaimet) ja ajon aikana syntyvät tiedostot
+wifi_config.json
+wifi_config.json.tmp
+wifi_data.*
+wifi_report.*
+wifi_longterm_*.csv
+wifi_[0-9]*.json
+compliance_*.html
+recommendation.txt
+block_audit.json
+captures/
+*.pcap
+*.etl
+*.pcapng

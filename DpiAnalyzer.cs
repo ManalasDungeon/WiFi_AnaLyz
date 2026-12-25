@@ -178,14 +178,33 @@ namespace WifiAnalyzerPro
         {
             foreach (var rule in ServiceRules)
                 foreach (var pat in rule.Patterns)
-                    if (lower.Contains(pat)) return rule.Label;
+                    // Käytetään EndsWith("." + pat) tai tarkka osuma — ei Contains()
+                    // joka antaa false positives (esim. "notgoogle.com" osuu "google.com":iin)
+                    if (lower == pat ||
+                        lower.EndsWith("." + pat, StringComparison.OrdinalIgnoreCase))
+                        return rule.Label;
             return null;
+        }
+
+        /// <summary>
+        /// Domain-kuvio täsmää domainiin ja sen alidomaineihin. Pisteetön kuvio (esim. "emotet")
+        /// täsmää kokonaiseen labeliin, ja viivaan päättyvä ("botnet-") labelin alkuun.
+        /// </summary>
+        internal static bool MatchesPattern(string domain, string pattern)
+        {
+            string p = pattern.TrimStart('.');
+            if (p.Contains('.'))
+                return domain == p || domain.EndsWith("." + p, StringComparison.OrdinalIgnoreCase);
+            foreach (var label in domain.Split('.'))
+                if (label == p || (p.EndsWith('-') && label.StartsWith(p, StringComparison.Ordinal)))
+                    return true;
+            return false;
         }
 
         private BlacklistHit CheckBlacklist(string lower)
         {
             foreach (var (pattern, sev, reason) in _allBlacklist)
-                if (lower.Contains(pattern))
+                if (MatchesPattern(lower, pattern))
                     return new BlacklistHit { Domain = lower, Severity = sev, Reason = reason };
             return null;
         }

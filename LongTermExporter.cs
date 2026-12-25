@@ -43,7 +43,7 @@ namespace WifiAnalyzerPro
                         _networksHeaderWritten = true;
                     }
                     foreach (var ap in aps)
-                        sw.WriteLine(string.Format("{0},{1},{2},{3},{4},{5},{6},{7},{8},{9:F2},{10:F1},{11},{12},{13},{14},{15}",
+                        sw.WriteLine(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0},{1},{2},{3},{4},{5},{6},{7},{8},{9:F2},{10:F1},{11},{12},{13},{14},{15}",
                             ts, ap.Bssid ?? "", CsvHelper.Escape(ap.Ssid), ap.Rssi, ap.Grade ?? "",
                             ap.Channel, ap.Band ?? "", CsvHelper.Escape(ap.Security),
                             CsvHelper.Escape(ap.Vendor), ap.Score, ap.SignalJitter,
