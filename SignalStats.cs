@@ -42,13 +42,25 @@ namespace WifiAnalyzerPro
             _rssiRing[_head] = rssi;
             _timeRing[_head] = time;
             _head = (_head + 1) % _capacity;
+
+            // Kun ring buffer täyttyy ensimmäistä kertaa, nollataan Welford
+            // jotta jitter kuvaa samaa aikaväliä kuin kaavio (viimeiset _capacity pistettä).
+            bool wasWrapping = _count == _capacity;
             if (_count < _capacity) _count++;
 
-            // Welford
-            _n++;
-            double delta = rssi - _mean;
-            _mean += delta / _n;
-            _M2   += delta * (rssi - _mean);
+            if (wasWrapping)
+            {
+                // Laske Welford-tila uudelleen ring bufferin sisällöstä
+                RecalcWelford();
+            }
+            else
+            {
+                // Welford inkrementaalisesti
+                _n++;
+                double delta = rssi - _mean;
+                _mean += delta / _n;
+                _M2   += delta * (rssi - _mean);
+            }
 
             // EMA
             if (double.IsNaN(_emaFast)) { _emaFast = rssi; _emaSlow = rssi; }
@@ -56,6 +68,23 @@ namespace WifiAnalyzerPro
             {
                 _emaFast = AlphaFast * rssi + (1 - AlphaFast) * _emaFast;
                 _emaSlow = AlphaSlow * rssi + (1 - AlphaSlow) * _emaSlow;
+            }
+        }
+
+        // Laskee Welfordin uudelleen ring bufferin nykyisestä sisällöstä
+        // — kutsutaan kun buffer on täynnä (vanhin piste ylikirjoitettu)
+        private void RecalcWelford()
+        {
+            _n = 0; _mean = 0.0; _M2 = 0.0;
+            int start = _head; // _head osoittaa juuri ylikirjoitettuun (vanhin)
+            for (int i = 0; i < _count; i++)
+            {
+                int idx   = (start + i) % _capacity;
+                int rssi  = _rssiRing[idx];
+                _n++;
+                double delta = rssi - _mean;
+                _mean += delta / _n;
+                _M2   += delta * (rssi - _mean);
             }
         }
 

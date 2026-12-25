@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 
@@ -21,7 +22,7 @@ namespace WifiAnalyzerPro
         private readonly ConcurrentDictionary<string, PassiveBeaconInfo> _beacons =
             new(StringComparer.OrdinalIgnoreCase);
 
-        public string Status => _status;
+        public string Status => CaptureActive ? _status : "Kaappaus ei käytössä (onko Npcap asennettu?)";
         public event Action<PassiveBeaconInfo> BeaconReceived;
 
         /// <summary>Deauth/Disassoc-kehys havaittu — DeauthTracker kutsuu Record().</summary>
@@ -44,6 +45,21 @@ namespace WifiAnalyzerPro
         /// </summary>
         public event Action<string, string, string> TlsSniDetected;
 
+        /// <summary>JA3-sormenjälki TLS ClientHello:sta. Parametrit: (ja3Hash, srcMac, sni_or_empty)</summary>
+        public event Action<string, string, string> JA3Detected;
+
+        /// <summary>JA4-sormenjälki TLS ClientHello:sta. Parametrit: (ja4, srcMac, sni_or_empty)</summary>
+        public event Action<string, string, string> JA4Detected;
+
+        /// <summary>ARP-paketti. Parametrit: (senderMac, senderIp, targetIp, isGratuitous)</summary>
+        public event Action<string, string, string, bool> ArpPacketDetected;
+
+        /// <summary>IPv6-paketti havaittu. Parametrit: (rawData, ipv6Offset, srcMac)</summary>
+        public event Action<byte[], int, string> Ipv6PacketDetected;
+
+        /// <summary>Rogue DHCP OFFER — luvaton DHCP-palvelin havaittu.</summary>
+        public event Action<RogueDhcpAlert> RogueDhcpDetected;
+
         /// <summary>
         /// Probe Request (subtype 4) havaittu.
         /// Parametrit: (sourceMac, probedSsid, rawData, macFrameOffset)
@@ -56,12 +72,29 @@ namespace WifiAnalyzerPro
             new(StringComparer.OrdinalIgnoreCase);
 
         // Moottori kutsuu tätä jokaiselle kaapatulle paketille
+        /// <summary>1 = Ethernet (tavallinen Windows-kaappaus), 127 = 802.11 + radiotap (monitor-tila).</summary>
+        public int LinkType { get; set; } = 127;
+        public bool Is80211 => LinkType == 127;
+
+        /// <summary>false, jos kaappauslaitetta ei saatu auki. Silloin kattavuutta ei väitetä olevan.</summary>
+        public bool CaptureActive { get; set; } = true;
+
+        /// <summary>Pois päältä, kun Host-sensori analysoi saman liikenteen.</summary>
+        public bool AnalyzeEthernet { get; set; } = true;
+
+        private long _ethernetFrames;
+
         public void ProcessPacket(byte[] data, DateTime ts)
         {
+            // Windows antaa WLAN-liikenteen Ethernet-kehyksinä, ellei monitor-tila ole käytössä.
+            // Aiemmin ne tulkittiin radiotap-kehyksiksi, joten liikenne hylättiin
+            // tai satunnaiset tavut luettiin 802.11-hallintakehyksiksi.
+            if (LinkType == 1) { ProcessEthernetFrame(data); return; }
+            if (LinkType != 127) return;
+
             try
             {
-                // ── Radiotap-otsikko ─────────────────────────────────
-                if (data == null || data.Length < 4) return;
+                if (data == null || data.Length < 8 || data[0] != 0) return; // radiotap-versio on aina 0
                 int rtLen = data[2] | (data[3] << 8);
                 if (rtLen < 8 || rtLen >= data.Length) return;
 
@@ -71,7 +104,7 @@ namespace WifiAnalyzerPro
                 byte fc0 = data[off];
                 byte fc1 = data[off + 1];
 
-                int frameType    = (fc0 >> 2) & 0x3;
+                int frameType = (fc0 >> 2) & 0x3;
                 int frameSubtype = (fc0 >> 4) & 0xF;
 
                 switch (frameType)
@@ -91,6 +124,35 @@ namespace WifiAnalyzerPro
         }
 
         // ── Management-kehykset ───────────────────────────────────────
+
+        /// <summary>Analysoi tämän koneen oman, jo puretun liikenteen: ARP, DHCP, DNS, TLS ja IPv6.</summary>
+        private void ProcessEthernetFrame(byte[] data)
+        {
+            if (!AnalyzeEthernet || data == null || data.Length < 14) return;
+            try
+            {
+                if (Interlocked.Increment(ref _ethernetFrames) % 500 == 1)
+                    _status = $"Oma liikenne: {_ethernetFrames} kehystä (802.11-valvonta vaatii monitor-tilan)";
+
+                string srcMac = FormatMac(data, 6);
+                int etherType = (data[12] << 8) | data[13];
+                int off = 14;
+                for (int i = 0; i < 2 && (etherType == 0x8100 || etherType == 0x88A8); i++)
+                {
+                    if (off + 4 > data.Length) return;
+                    etherType = (data[off + 2] << 8) | data[off + 3];
+                    off += 4;
+                }
+
+                switch (etherType)
+                {
+                    case 0x0806: TryHandleArp(data, off, srcMac); break;
+                    case 0x86DD: Ipv6PacketDetected?.Invoke(data, off, srcMac); break;
+                    case 0x0800: AnalyzeIpv4(data, off, srcMac, ""); break;
+                }
+            }
+            catch (Exception ex) { AppLogger.Log($"[Passive] Ethernet: {ex.Message}"); }
+        }
 
         private void HandleManagementFrame(byte[] data, DateTime ts,
             int off, int subtype, int rtLen)
@@ -180,12 +242,12 @@ namespace WifiAnalyzerPro
         {
             if (off + 30 > data.Length) return;
 
-            string bssid  = FormatMac(data, off + 16);
+            string bssid = FormatMac(data, off + 16);
             string srcMac = FormatMac(data, off + 10);
 
             // 802.11 LLC/SNAP offset: MAC(24) + [QoS(2)] → LLC alkaa tässä
-            bool isQos  = (subtype & 0x8) != 0;
-            int  llcOff = off + 24 + (isQos ? 2 : 0);
+            bool isQos = (subtype & 0x8) != 0;
+            int llcOff = off + 24 + (isQos ? 2 : 0);
 
             if (llcOff + 8 > data.Length) return;
 
@@ -194,7 +256,7 @@ namespace WifiAnalyzerPro
                 return;
 
             ushort etherType = (ushort)((data[llcOff + 6] << 8) | data[llcOff + 7]);
-            int payloadOff   = llcOff + 8;
+            int payloadOff = llcOff + 8;
 
             // ── EAPOL (EtherType 0x888E) — tunnistus riippumatta suojauksesta ──
             // 4-way handshaken Message 1 ja 2 lähetetään aina salaamattomina,
@@ -208,12 +270,31 @@ namespace WifiAnalyzerPro
                 return;
             }
 
+            // ── ARP (EtherType 0x0806) — kaikista verkoista (ei Protected-vaatimusta) ──
+            if (etherType == 0x0806)
+            {
+                TryHandleArp(data, payloadOff, srcMac);
+                return;
+            }
+
+            // ── IPv6 (EtherType 0x86DD) — NDP/RA/DHCPv6 ─────────────────────────
+            if (etherType == 0x86DD)
+            {
+                Ipv6PacketDetected?.Invoke(data, payloadOff, srcMac);
+                return;
+            }
+
             // ── IPv4 (EtherType 0x0800) — vain avoimet verkot ──────────────
             bool isProtected = (fc1 & 0x40) != 0;
             if (isProtected) return;
             if (!_openNetworkBssids.ContainsKey(bssid)) return;
             if (etherType != 0x0800) return;
 
+            AnalyzeIpv4(data, payloadOff, srcMac, bssid);
+        }
+
+        private void AnalyzeIpv4(byte[] data, int payloadOff, string srcMac, string bssid)
+        {
             if (payloadOff + 20 > data.Length) return;
             byte ipVer = (byte)((data[payloadOff] >> 4) & 0xF);
             if (ipVer != 4) return;
@@ -225,10 +306,154 @@ namespace WifiAnalyzerPro
                 DnsQueryDetected?.Invoke(dns, srcMac, bssid);
                 return;
             }
-            // TLS SNI
+            // TLS SNI + JA3
             string sni = HiddenNodeTracker.TryParseTlsSni(data, payloadOff);
             if (sni != null)
+            {
                 TlsSniDetected?.Invoke(sni, srcMac, bssid);
+                // JA3 + JA4: parsitaan TCP-hyötykuormasta suoraan
+                int tcpOff = TryGetTcpPayloadOffset(data, payloadOff);
+                if (tcpOff > 0 && tcpOff < data.Length)
+                {
+                    var ja3 = _ja3.TryExtractJA3(data, srcMac, tcpOff);
+                    if (ja3 != null)
+                        JA3Detected?.Invoke(ja3.JA3Hash, srcMac, sni);
+
+                    var ja4 = _ja4.TryComputeJA4(data, srcMac, tcpOff);
+                    if (ja4 != null)
+                        JA4Detected?.Invoke(ja4.JA4, srcMac, sni);
+                }
+            }
+
+            // DHCP (UDP dst port 67/68)
+            TryHandleDhcp(data, payloadOff, srcMac);
+        }
+
+        // ── ARP-parsinta ──────────────────────────────────────────────
+
+        private void TryHandleArp(byte[] data, int off, string srcMac)
+        {
+            // ARP: hw_type(2), proto_type(2), hw_len(1), proto_len(1), op(2),
+            //      sender_hw(6), sender_proto(4), target_hw(6), target_proto(4) = 28 B
+            if (off + 28 > data.Length) return;
+            ushort op = (ushort)((data[off + 6] << 8) | data[off + 7]);
+            if (op != 1 && op != 2) return; // 1=Request, 2=Reply
+
+            string senderMac = FormatMac(data, off + 8);
+            string senderIp = $"{data[off + 14]}.{data[off + 15]}.{data[off + 16]}.{data[off + 17]}";
+            string targetIp = $"{data[off + 24]}.{data[off + 25]}.{data[off + 26]}.{data[off + 27]}";
+            bool gratuitous = senderIp == targetIp; // GratuitousARP
+
+            ArpPacketDetected?.Invoke(senderMac, senderIp, targetIp, gratuitous);
+        }
+
+        // ── DHCP-parsinta ─────────────────────────────────────────────
+
+        private string _knownGatewayIp = "";
+        public void SetKnownGateway(string ip) => _knownGatewayIp = ip ?? "";
+
+        private void TryHandleDhcp(byte[] data, int ipOff, string srcMac)
+        {
+            // UDP dst port 67 tai 68
+            if (ipOff + 9 >= data.Length) return;
+            if (data[ipOff + 9] != 17) return; // proto != UDP
+
+            int ipHdrLen = (data[ipOff] & 0x0F) * 4;
+            int udpOff = ipOff + ipHdrLen;
+            if (udpOff + 8 > data.Length) return;
+
+            ushort dstPort = (ushort)((data[udpOff + 2] << 8) | data[udpOff + 3]);
+            if (dstPort != 67 && dstPort != 68) return;
+
+            int dhcpOff = udpOff + 8;
+            // BOOTP: op(1), htype(1), hlen(1), hops(1), xid(4), secs(2), flags(2),
+            //        ciaddr(4), yiaddr(4), siaddr(4), giaddr(4), chaddr(16)...
+            if (dhcpOff + 44 > data.Length) return;
+            byte op = data[dhcpOff]; // 2 = BOOTREPLY (DHCP OFFER/ACK)
+            if (op != 2) return;
+
+            // siaddr (next server, dhcpOff+20) on usein 0.0.0.0 — käytetään vain fallbackina.
+            // Option 54 (Server Identifier) on DHCP-palvelimen virallinen IP-osoite.
+            string siaddrIp = $"{data[dhcpOff + 20]}.{data[dhcpOff + 21]}.{data[dhcpOff + 22]}.{data[dhcpOff + 23]}";
+
+            // Parsitaan options: DHCP Message Type (53), Router (3), Server Identifier (54)
+            int optOff = dhcpOff + 236; // BOOTP-otsikko (236 B)
+            if (optOff + 4 > data.Length) return;
+
+            byte msgType = 0;
+            string router = null;
+            string serverIdOpt = null; // Option 54 — luotettavin palvelimen IP
+
+            int o = optOff + 4; // ohita magic cookie 63825363
+            while (o < data.Length)
+            {
+                byte code = data[o];
+                if (code == 255) break; // END
+                if (code == 0) { o++; continue; } // PAD
+                if (o + 1 >= data.Length) break;
+                int len = data[o + 1];
+                if (o + 2 + len > data.Length) break; // bounds guard
+
+                switch (code)
+                {
+                    case 53 when len == 1:
+                        msgType = data[o + 2];
+                        break;
+                    case 3 when len >= 4:
+                        router = $"{data[o + 2]}.{data[o + 3]}.{data[o + 4]}.{data[o + 5]}";
+                        break;
+                    case 54 when len == 4:
+                        // Server Identifier — tämä on DHCP-palvelimen oikea IP
+                        serverIdOpt = $"{data[o + 2]}.{data[o + 3]}.{data[o + 4]}.{data[o + 5]}";
+                        break;
+                }
+                o += 2 + len;
+            }
+
+            if (msgType != 2 && msgType != 5) return; // vain OFFER (2) ja ACK (5)
+
+            // Option 54 on auktoritatiivinen; siaddr fallback jos 54 puuttuu
+            string serverIp = serverIdOpt
+                ?? (siaddrIp != "0.0.0.0" ? siaddrIp : null);
+            if (string.IsNullOrEmpty(serverIp)) return;
+
+            // Rogue DHCP: palvelimen IP ei täsmää tunnetun gatewayn/DHCP-palvelimen kanssa
+            bool isRogue = !string.IsNullOrEmpty(_knownGatewayIp) &&
+                           serverIp != "0.0.0.0" &&
+                           !serverIp.StartsWith("0.") &&
+                           !string.Equals(serverIp, _knownGatewayIp,
+                               StringComparison.OrdinalIgnoreCase);
+
+            if (!isRogue) return;
+
+            var alert = new RogueDhcpAlert
+            {
+                ServerMac = srcMac,
+                ServerIp = serverIp,
+                OfferedGateway = router ?? "?",
+                KnownGatewayIp = _knownGatewayIp,
+                Detail = $"Rogue DHCP: {srcMac} (serverIP={serverIp}" +
+                                 (serverIdOpt != null ? " via Opt54" : " via siaddr") +
+                                 $") tarjoaa GW={router ?? "?"} — tunnettu GW {_knownGatewayIp}"
+            };
+            AppLogger.Log($"[RogueDHCP] {alert.Detail}");
+            RogueDhcpDetected?.Invoke(alert);
+        }
+
+        // ── JA3/JA4 sormenjälki-instanssit ────────────────────────────
+
+        private readonly JA3Fingerprinter _ja3 = new JA3Fingerprinter();
+        private readonly JA4Fingerprinter _ja4 = new JA4Fingerprinter();
+
+        private static int TryGetTcpPayloadOffset(byte[] data, int ipOff)
+        {
+            if (ipOff + 20 > data.Length) return -1;
+            if (data[ipOff + 9] != 6) return -1; // proto != TCP
+            int ipHdrLen = (data[ipOff] & 0x0F) * 4;
+            int tcpOff = ipOff + ipHdrLen;
+            if (tcpOff + 20 > data.Length) return -1;
+            int tcpHdrLen = ((data[tcpOff + 12] >> 4) & 0xF) * 4;
+            return tcpOff + tcpHdrLen;
         }
 
         // ── Beacon-parsinta (alkuperäinen + kyvykkyyslaajennus) ──────
@@ -246,9 +471,9 @@ namespace WifiAnalyzerPro
                 int[] fieldSizes = { 8, 1, 1, 4, 2, 1 };
                 int[] alignSizes = { 8, 1, 1, 2, 2, 1 };
 
-                int rssi         = -100;
+                int rssi = -100;
                 int frequencyMhz = 0;
-                int fieldOff     = 8;
+                int fieldOff = 8;
 
                 for (int bit = 0; bit < fieldSizes.Length; bit++)
                 {
@@ -288,13 +513,13 @@ namespace WifiAnalyzerPro
                 // ── IE-parsinta (perustiedot) ─────────────────────────
                 string ssid = ""; int channel = 0; string security = "Open";
                 int? channelUtilization = null;
-                int? stationCount       = null;
-                bool wpsEnabled         = false;
+                int? stationCount = null;
+                bool wpsEnabled = false;
                 int pos = bodyOff;
 
                 while (pos + 1 < data.Length)
                 {
-                    byte tagId  = data[pos];
+                    byte tagId = data[pos];
                     byte tagLen = data[pos + 1];
                     pos += 2;
                     if (pos + tagLen > data.Length) break;
@@ -302,25 +527,25 @@ namespace WifiAnalyzerPro
                     {
                         case 0:
                             if (tagLen > 0)
-                                try   { ssid = System.Text.Encoding.UTF8.GetString(data, pos, tagLen); }
+                                try { ssid = System.Text.Encoding.UTF8.GetString(data, pos, tagLen); }
                                 catch { ssid = System.Text.Encoding.GetEncoding("iso-8859-1").GetString(data, pos, tagLen); }
                             break;
-                        case 3:  if (tagLen == 1) channel = data[pos]; break;
+                        case 3: if (tagLen == 1) channel = data[pos]; break;
                         case 11:
                             if (tagLen >= 5)
                             {
-                                stationCount       = data[pos] | (data[pos + 1] << 8);
-                                int rawUtil        = data[pos + 2];
+                                stationCount = data[pos] | (data[pos + 1] << 8);
+                                int rawUtil = data[pos + 2];
                                 channelUtilization = (rawUtil * 100) / 255;
                             }
                             break;
                         case 48: security = ParseRsnSecurity(data, pos, tagLen); break;
                         case 221:
                             if (tagLen >= 4 &&
-                                data[pos] == 0x00 && data[pos+1] == 0x50 && data[pos+2] == 0xF2)
+                                data[pos] == 0x00 && data[pos + 1] == 0x50 && data[pos + 2] == 0xF2)
                             {
-                                if (data[pos+3] == 0x01 && security == "Open") security = "WPA";
-                                else if (data[pos+3] == 0x04) wpsEnabled = true;
+                                if (data[pos + 3] == 0x01 && security == "Open") security = "WPA";
+                                else if (data[pos + 3] == 0x04) wpsEnabled = true;
                             }
                             break;
                     }
@@ -329,19 +554,19 @@ namespace WifiAnalyzerPro
 
                 var info = new PassiveBeaconInfo
                 {
-                    Bssid              = bssid,
-                    Ssid               = ssid,
-                    Channel            = channel,
-                    Rssi               = rssi,
-                    BeaconIntervalTu   = beaconTu,
-                    Security           = security,
-                    WpsEnabled         = wpsEnabled,
-                    Seen               = ts,
+                    Bssid = bssid,
+                    Ssid = ssid,
+                    Channel = channel,
+                    Rssi = rssi,
+                    BeaconIntervalTu = beaconTu,
+                    Security = security,
+                    WpsEnabled = wpsEnabled,
+                    Seen = ts,
                     ChannelUtilization = channelUtilization,
-                    StationCount       = stationCount,
-                    FrequencyMhz       = frequencyMhz,
-                    NoisedBm           = noiseDdBm,
-                    FrameRateMbps      = framRateMbps,
+                    StationCount = stationCount,
+                    FrequencyMhz = frequencyMhz,
+                    NoisedBm = noiseDdBm,
+                    FrameRateMbps = framRateMbps,
                 };
 
                 // ── IE-kyvykkyyslaajennukset (HT/VHT/HE, roaming) ────
@@ -373,16 +598,16 @@ namespace WifiAnalyzerPro
                     if (t == 1) hasEap = true;
                 }
                 if (hasSae && hasPsk) return "WPA2/3";
-                if (hasSae)           return "WPA3";
-                if (hasEap)           return "WPA2-Ent";
-                return                       "WPA2";
+                if (hasSae) return "WPA3";
+                if (hasEap) return "WPA2-Ent";
+                return "WPA2";
             }
             catch { return "WPA2"; }
         }
 
         private static string FormatMac(byte[] data, int off)
             => string.Format("{0:X2}:{1:X2}:{2:X2}:{3:X2}:{4:X2}:{5:X2}",
-                data[off], data[off+1], data[off+2], data[off+3], data[off+4], data[off+5]);
+                data[off], data[off + 1], data[off + 2], data[off + 3], data[off + 4], data[off + 5]);
 
         /// <summary>Parsii Probe Request -kehyksen SSID Information Elementistä (IE 0).</summary>
         private static string ParseProbeRequestSsid(byte[] data, int bodyOff)

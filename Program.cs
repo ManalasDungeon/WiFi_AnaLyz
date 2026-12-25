@@ -50,8 +50,46 @@ namespace WifiAnalyzerPro
             FitCol("SSID", 19) + "| CH | BAND  |RSSI BAR  |RSSI| Q |INT|TR| " +
             FitCol("Vendor", 16) + "|Jitter| Score | Trendi | Sec";
 
-        static void Main()
+        private static void ProtectConfigFile(string path)
         {
+            try
+            {
+                if (!File.Exists(path)) { Console.WriteLine($"Tiedostoa ei löydy: {path}"); return; }
+                // TryLoad salaa selväkieliset arvot, joten verrataan tilannetta ennen ja jälkeen
+                string before = File.ReadAllText(path);
+                if (!WifiConfigLoader.TryLoad(path, out var cfg, out var error))
+                {
+                    Console.WriteLine($"Asetuksia ei voitu lukea. {error}");
+                    return;
+                }
+                bool changed = before != File.ReadAllText(path);
+                Console.WriteLine(changed
+                    ? $"Salaisuudet salattu: {Path.GetFullPath(path)}"
+                    : "Ei salattavaa: tiedostossa ei ole selväkielisiä avaimia.");
+                if (cfg.UnreadableSecrets.Count > 0)
+                    Console.WriteLine("Näitä ei voitu purkaa, kirjoita ne uudelleen: " +
+                                      string.Join(", ", cfg.UnreadableSecrets.Keys));
+            }
+            catch (Exception ex) { Console.WriteLine($"Virhe: {ex.Message}"); }
+        }
+
+        static void Main(string[] args)
+        {
+            // WiFi_AnaLyz.exe --protect-config [polku] salaa asetustiedoston avaimet ja lopettaa
+            int protect = args == null ? -1 : Array.IndexOf(args, "--protect-config");
+            if (protect >= 0)
+            {
+                ProtectConfigFile(protect + 1 < args.Length ? args[protect + 1] : "wifi_config.json");
+                return;
+            }
+
+            // Palvelutila: WiFi_AnaLyz.exe --service
+            if (args != null && Array.IndexOf(args, "--service") >= 0)
+            {
+                System.ServiceProcess.ServiceBase.Run(new WifiAnalyzerService());
+                return;
+            }
+
             try
             {
                 Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -60,10 +98,19 @@ namespace WifiAnalyzerPro
             catch { }
             Console.Title = "Wi-Fi Analyzer Pro";
 
+            // Tiedostomuodot (CSV, Prometheus, aikaleimat) eivät saa riippua Windowsin kielestä
+
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+            System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
             var    cfg   = WifiConfigLoader.Load();
-            string gwIp  = GetDefaultGateway();
+            string configError = WifiConfigLoader.LastError;
+            string gwIp  = NetworkInfo.GetDefaultGateway();
             string logDir = string.IsNullOrWhiteSpace(cfg.SaveDirectory) ? "." : cfg.SaveDirectory;
-            AppLogger.Configure(new FileLogger(Path.Combine(logDir, "wifi_analyzer.log")));
+            // RollingFileLogger: päivittäinen kierrätys, 7 vrk säilytys, max 10 Mt per tiedosto
+            AppLogger.Configure(new RollingFileLogger(
+                directory:        logDir,
+                baseName:         "wifi_analyzer",
+                retentionDays:    7));
 
             using var engine         = new WifiAnalyzerEngine(cfg);
             using var passiveScanner = new PassiveChannelScanner();
@@ -74,6 +121,11 @@ namespace WifiAnalyzerPro
             // tuoretta dataa eikä aina viimeistä Push()-kutsun snapshotia.
             using var webDashboard   = new WebDashboard(cfg,
                 () => engine.BuildDashboardData(engine.GetAnalysisSnapshot(), speedMonitor.GetLatest()));
+            // Konfiguraatiopaneeli: kun käyttäjä tallentaa selaimen kautta → engine päivittyy
+            webDashboard.OnConfigChanged = newCfg => engine.ApplyConfig(newCfg);
+            webDashboard.OnScanDevice    = (ip, mac) => engine.ScanDeviceAsync(ip, mac);
+            webDashboard.OnTrustDevice   = (mac, trusted) => engine.TrustDevice(mac, trusted);
+            webDashboard.OnStartPcap     = reason => engine.StartManualPcap(reason);
 
             string   lastMsg      = "";
             DateTime lastMsgUntil = DateTime.MinValue;
@@ -98,6 +150,11 @@ namespace WifiAnalyzerPro
             try
             {
                 var configWarnings = WifiConfigLoader.Validate(cfg);
+                if (cfg.UnreadableSecrets.Count > 0)
+                    configWarnings.Add("⚠ Näitä avaimia ei voitu purkaa tällä Windows-tilillä, kirjoita ne uudelleen: " +
+                                       string.Join(", ", cfg.UnreadableSecrets.Keys));
+                if (configError != null)
+                    configWarnings.Insert(0, $"⚠ ASETUKSIA EI VOITU LUKEA, käytössä ovat oletukset. {configError}");
                 if (configWarnings.Count > 0)
                 {
                     Console.WriteLine("Konfiguraatiovaroitukset:");
@@ -114,10 +171,23 @@ namespace WifiAnalyzerPro
                 speedMonitor.Start(gwIp, cfg);
                 deviceScanner.StartMdnsListener();
                 webDashboard.Start();
+                // Avaa selain automaattisesti käynnistyksen yhteydessä
+                if (webDashboard.IsRunning)
+                {
+                    try
+                    {
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName        = webDashboard.LaunchUrl,
+                            UseShellExecute = true
+                        });
+                    }
+                    catch { /* selain ei ole pakollinen */ }
+                }
 
                 // Konfiguraation hot-reload
                 using var cfgWatcher = new WifiConfigWatcher("wifi_config.json",
-                    newCfg => engine.ApplyConfig(newCfg));
+                    newCfg => { engine.ApplyConfig(newCfg); webDashboard.ApplyConfig(newCfg); });
 
                 passiveScanner.BeaconReceived += info =>
                 {
@@ -130,8 +200,46 @@ namespace WifiAnalyzerPro
                     engine.UpdatePassiveInfo(info);
                 };
 
-                // Rekisteröi Deauth/RTS/CTS/DNS/TLS-tapahtumat
-                engine.AttachPassiveScannerEvents(passiveScanner);
+                // ── SensorManager: konfiguroi sensoritilat ──────────────
+
+                var sensorMgr = new SensorManager();
+
+                // Radio/WIDS-sensori (aina aktiivinen jos Npcap käytössä)
+                if (cfg.EnableRadioSensor)
+                {
+                    var radioSensor = new RadioSensor(passiveScanner);
+                    sensorMgr.Add(radioSensor);
+                }
+
+                // Host-sensori (Pktmon + ETW, valinnainen)
+                if (cfg.EnableHostSensor)
+                {
+                    var hostSensor = new HostSensor();
+                    sensorMgr.Add(hostSensor);
+                    AppLogger.Log("[Program] Host-sensori lisätty (Pktmon + ETW)");
+                }
+
+                // Verkkosensori (Npcap Ethernet/SPAN, valinnainen)
+                if (cfg.EnableNetworkSensor)
+                {
+                    var netSensor = new NetworkSensor();
+                    netSensor.SetKnownGateway(gwIp);
+                    sensorMgr.Add(netSensor);
+                    AppLogger.Log($"[Program] Verkkosensori lisätty: {cfg.NetworkSensorInterface}");
+                }
+
+                // Kytkee kaikki sensorien tapahtumat engineen
+                passiveScanner.LinkType        = engine.CaptureLinkType;
+                passiveScanner.CaptureActive = engine.IsCapturing;
+                passiveScanner.AnalyzeEthernet = !cfg.EnableHostSensor;
+                engine.AttachSensorEvents(sensorMgr);
+
+                // Välitetään gateway-IP tietoturvamoduuleille
+                engine.SetGatewayIp(gwIp);
+                passiveScanner.SetKnownGateway(gwIp);
+
+                // Käynnistetään kaikki sensorit
+                sensorMgr.StartAll(cfg);
 
                 // Inkrementaaliset DPI-tapahtumat menevät suoraan SSE-kanavalle
                 engine.DpiEventOccurred += obs => webDashboard?.PushDpiEvent(obs);
@@ -188,9 +296,10 @@ namespace WifiAnalyzerPro
                 while (_keepRunning)
                 {
                     engine.Update();
-                    var results    = engine.GetAnalysisSnapshot();
+                    var allAps     = engine.GetAnalysisSnapshot();
+                    var results    = allAps; // näkymä: suodatin ja lajittelu eivät vaikuta tallennukseen
                     var alertsSnap = engine.GetAlerts();
-                    engine.RunPeriodicSideEffects(results);
+                    engine.RunPeriodicSideEffects(allAps);
 
                     if (!string.IsNullOrEmpty(_ui.SsidFilter))
                         results = results.Where(a =>
@@ -211,10 +320,10 @@ namespace WifiAnalyzerPro
                     if (_ui.SelectedIndex >= results.Count)
                         _ui.SelectedIndex = Math.Max(0, results.Count - 1);
 
-                    engine.SaveJsonReportThrottled(results, alertsSnap);
+                    engine.SaveJsonReportThrottled(allAps, alertsSnap);
 
                     // Push dashboard update
-                    webDashboard.Push(engine.BuildDashboardData(results, speedMonitor.GetLatest()));
+                    webDashboard.Push(engine.BuildDashboardData(allAps, speedMonitor.GetLatest()));
 
                     // ── UI-piirto ── (KORJAUS: ei sisäkkäistä lukkoa, ei Thread.Sleep lukolla)
                     lock (_consoleLock)
@@ -399,12 +508,16 @@ namespace WifiAnalyzerPro
                                     for (int ci = 0; ci < ch.Length; ci++) WriteAt(0, rowChart + ci, ch[ci]);
                                     int dr = rowChart + ch.Length + 1;
                                     var dl = deviceScanner.GetDevices();
+                                    int maxDev = Math.Min(dl.Count, 8);
+                                    // Tyhjennä kaikki laiterivit ennen piirtoa
+                                    int drClear = dr;
+                                    int drEndPre = rowChart + ch.Length + 1 + 1 + maxDev * 2 + 2;
+                                    while (drClear < drEndPre) WriteAt(0, drClear++, "");
                                     WriteAt(0, dr++, dl.Count > 0
                                         ? $"  Havaitut laitteet ({dl.Count}) — [D] päivittää:"
                                         : "  Verkkolaitteet: [D] käynnistää ARP-skannauksen");
 
                                     // 2 riviä per laite: IP + MAC, sitten hostname + vendor
-                                    int maxDev = Math.Min(dl.Count, 8);
                                     foreach (var d in dl.Take(maxDev))
                                     {
                                         string ip  = d.IpAddress ?? "?";
@@ -441,13 +554,31 @@ namespace WifiAnalyzerPro
 
                     // Näppäinsilmukka — lukitonta aluetta (KORJAUS: ei lock täällä)
                     bool force = false;
-                    int  until = Environment.TickCount + fullRefreshMs;
-                    while (_keepRunning && Environment.TickCount < until && !force)
+                    long  until = Environment.TickCount64 + fullRefreshMs;
+                    while (_keepRunning && Environment.TickCount64 < until && !force)
                     {
                         try
                         {
                             if (!Console.KeyAvailable) { Thread.Sleep(50); continue; }
                             var key = Console.ReadKey(intercept: true);
+                            // Suodatinta kirjoitettaessa kirjaimet ovat tekstiä, eivät komentoja
+
+                            if (_ui.FilterMode && key.KeyChar >= 32 && !char.IsControl(key.KeyChar))
+
+                            {
+
+                                _ui.SsidFilter   += key.KeyChar;
+
+                                _ui.SelectedIndex = 0;
+
+                                force = true;
+
+                                continue;
+
+                            }
+
+                            if (_ui.FilterMode && key.Key == ConsoleKey.Enter) { _ui.FilterMode = false; force = true; continue; }
+
                             switch (key.Key)
                             {
                                 case ConsoleKey.S:
@@ -457,7 +588,7 @@ namespace WifiAnalyzerPro
                                     engine.ResetTraffic();
                                     lastMsg = "Traffic nollattu"; lastMsgUntil = DateTime.Now.AddSeconds(3); force = true; break;
                                 case ConsoleKey.E:
-                                    lastMsg = engine.ForceExport(results, alertsSnap);
+                                    lastMsg = engine.ForceExport(allAps, alertsSnap);
                                     lastMsgUntil = DateTime.Now.AddSeconds(5); force = true; break;
                                 case ConsoleKey.C:
                                     // Compliance-raportti [C]
@@ -466,7 +597,7 @@ namespace WifiAnalyzerPro
                                         try
                                         {
                                             var compReport = ComplianceChecker.Check(
-                                                results,
+                                                allAps,
                                                 alertsSnap,
                                                 engine.GetEapolSummary());
                                             string path = engine.ExportComplianceReport(compReport);
@@ -598,24 +729,6 @@ namespace WifiAnalyzerPro
         }
 
         // ── Apufunktiot ───────────────────────────────────────────
-
-        private static string GetDefaultGateway()
-        {
-            try
-            {
-                foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
-                {
-                    if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
-                    foreach (var gw in ni.GetIPProperties().GatewayAddresses)
-                    {
-                        string a = gw.Address.ToString();
-                        if (a != "0.0.0.0" && !a.Contains(':')) return a;
-                    }
-                }
-            }
-            catch (Exception ex) { AppLogger.Log($"[GW] {ex.Message}"); }
-            return "192.168.1.1";
-        }
 
         /// <summary>
         /// KORJAUS: Tarkistaa myös Linux/macOS-terminaalit TERM_PROGRAM- ja

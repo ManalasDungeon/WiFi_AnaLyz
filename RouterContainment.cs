@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -34,12 +35,29 @@ namespace WifiAnalyzerPro
     /// </summary>
     public sealed class RouterContainment : IDisposable
     {
-        // HttpClient hyväksyy self-signed-sertifikaatit (kotireitittimillä yleinen)
-        private static readonly HttpClient _http = new(new HttpClientHandler
+        // Reitittimen tunnukset lähetetään vain palvelimelle, jonka varmenne on luotettu
+        // tai jonka sormenjälki on asetuksissa (RouterCertSha256).
+        private readonly HttpClient _http;
+
+        private bool ValidateCertificate(HttpRequestMessage req,
+            System.Security.Cryptography.X509Certificates.X509Certificate2 cert,
+            System.Security.Cryptography.X509Certificates.X509Chain chain,
+            System.Net.Security.SslPolicyErrors errors)
         {
-            ServerCertificateCustomValidationCallback = (_, _, _, _) => true
-        })
-        { Timeout = TimeSpan.FromSeconds(10) };
+            if (errors == System.Net.Security.SslPolicyErrors.None) return true;
+            if (cert == null) return false;
+            string actual = cert.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            if (FingerprintMatches(_cfg.RouterCertSha256, actual)) return true;
+            AppLogger.Log($"[Containment] {req.RequestUri?.Host}: varmennetta ei hyväksytty. " +
+                          $"Jos laite on omasi, aseta RouterCertSha256 = \"{actual}\"");
+            return false;
+        }
+
+        internal static bool FingerprintMatches(string configured, string actual)
+        {
+            string c = (configured ?? "").Replace(":", "").Replace(" ", "");
+            return c.Length == 64 && string.Equals(c, actual, StringComparison.OrdinalIgnoreCase);
+        }
 
         private WifiConfig _cfg;
         private readonly ConcurrentDictionary<string, DateTime> _blocked =
@@ -48,7 +66,21 @@ namespace WifiAnalyzerPro
         private readonly object _logLock = new();
         private const int CooldownMinutes = 60; // sama MAC enintään kerran per tunti
 
-        public RouterContainment(WifiConfig cfg) => _cfg = cfg;
+        public RouterContainment(WifiConfig cfg)
+        {
+            _cfg  = cfg;
+            _http = new HttpClient(new HttpClientHandler
+            {
+                ServerCertificateCustomValidationCallback = ValidateCertificate
+            })
+            { Timeout = TimeSpan.FromSeconds(10) };
+        }
+
+        /// <summary>Onko yhtään reititintä määritetty. Ilman sitä esto ei tee mitään.</summary>
+        public bool HasTargets =>
+            !string.IsNullOrWhiteSpace(_cfg.UnifiControllerUrl) ||
+            !string.IsNullOrWhiteSpace(_cfg.PfSenseUrl) ||
+            !string.IsNullOrWhiteSpace(_cfg.OPNsenseUrl);
 
         public void Apply(WifiConfig cfg) => _cfg = cfg;
 
@@ -81,6 +113,38 @@ namespace WifiAnalyzerPro
             });
         }
 
+        /// <summary>
+        /// Peruuttaa MAC-eston (rollback).
+        /// Kutsutaan BlockAuditLog.Rollback():sta kun käyttäjä painaa "Undo" dashboardissa.
+        /// </summary>
+        public void UnblockMac(string mac, string reason)
+        {
+            if (string.IsNullOrWhiteSpace(mac)) return;
+
+            AppLogger.Log($"[Containment] Peruutetaan esto {mac}: {reason}");
+            lock (_logLock) _blockLog.Add($"[{DateTime.Now:HH:mm:ss}] UNBLOCK {mac} — {reason}");
+
+            // Palauta cooldown-aika nollaan jotta tarvittaessa voidaan estää uudelleen
+            _blocked.TryRemove(mac, out _);
+
+            Task.Run(async () =>
+            {
+                var tasks = new List<Task>();
+
+                if (!string.IsNullOrWhiteSpace(_cfg.UnifiControllerUrl))
+                    tasks.Add(UnblockUnifiAsync(mac));
+
+                // pfSense / OPNsense: poistetaan alias-merkintä
+                if (!string.IsNullOrWhiteSpace(_cfg.PfSenseUrl))
+                    tasks.Add(UnblockPfSenseAsync(mac));
+
+                if (!string.IsNullOrWhiteSpace(_cfg.OPNsenseUrl))
+                    tasks.Add(UnblockOPNsenseAsync(mac));
+
+                await Task.WhenAll(tasks).ConfigureAwait(false);
+            });
+        }
+
         // ── Unifi Network Application ─────────────────────────────
 
         /// <summary>
@@ -94,7 +158,10 @@ namespace WifiAnalyzerPro
         /// Vaihtoehto (Unifi OS v7.3+): käytä API-avainparia
         ///   X-API-KEY: header (jos UnifiApiKey on asetettu)
         /// </summary>
-        private async Task BlockUnifiAsync(string mac, string reason)
+        private Task BlockUnifiAsync(string mac, string reason)
+            => SendUnifiCommandAsync(mac, "block-sta");
+
+        private async Task SendUnifiCommandAsync(string mac, string command)
         {
             string base_ = _cfg.UnifiControllerUrl!.TrimEnd('/');
             string site  = string.IsNullOrWhiteSpace(_cfg.UnifiSite) ? "default" : _cfg.UnifiSite;
@@ -119,16 +186,16 @@ namespace WifiAnalyzerPro
                 }
 
                 // Esto
-                string blockJson = JsonSerializer.Serialize(new { cmd = "block-sta", mac });
+                string blockJson = JsonSerializer.Serialize(new { cmd = command, mac = mac.ToLowerInvariant() });
                 using var blockResp = await _http.PostAsync(
                     $"{base_}/api/s/{site}/cmd/stamgr",
                     new StringContent(blockJson, Encoding.UTF8, "application/json"))
                     .ConfigureAwait(false);
 
                 if (blockResp.IsSuccessStatusCode)
-                    AppLogger.Log($"[Unifi] MAC estetty: {mac}");
+                    AppLogger.Log($"[Unifi] {command}: {mac}");
                 else
-                    AppLogger.Log($"[Unifi] Esto epäonnistui: HTTP {(int)blockResp.StatusCode}");
+                    AppLogger.Log($"[Unifi] {command} epäonnistui: HTTP {(int)blockResp.StatusCode}");
 
                 // Kirjautuminen ulos
                 await _http.GetAsync($"{base_}/api/logout").ConfigureAwait(false);
@@ -262,6 +329,57 @@ namespace WifiAnalyzerPro
             lock (_logLock) return new List<string>(_blockLog);
         }
 
-        public void Dispose() { }
+        // ── Unblock-metodit (rollback) ────────────────────────────
+
+        private Task UnblockUnifiAsync(string mac)
+            => SendUnifiCommandAsync(mac, "unblock-sta");
+
+        private async Task UnblockPfSenseAsync(string mac)
+        {
+            try
+            {
+                string alias = string.IsNullOrWhiteSpace(_cfg.PfSenseMacAlias) ? "wifi_blacklist" : _cfg.PfSenseMacAlias;
+                using var req = new HttpRequestMessage(HttpMethod.Delete,
+                    $"{_cfg.PfSenseUrl.TrimEnd('/')}/api/v1/firewall/alias/host" +
+                    $"?alias={Uri.EscapeDataString(alias)}&host={Uri.EscapeDataString(mac)}");
+                // Sama tunnistautuminen kuin estossa
+                if (!string.IsNullOrWhiteSpace(_cfg.PfSenseApiKey))
+                    req.Headers.Add("X-API-Key", _cfg.PfSenseApiKey);
+                else
+                    req.Headers.Add("Authorization", "Basic " + Convert.ToBase64String(
+                        Encoding.UTF8.GetBytes($"{_cfg.PfSenseUsername}:{_cfg.PfSensePassword}")));
+                using var resp = await _http.SendAsync(req).ConfigureAwait(false);
+                AppLogger.Log($"[pfSense] UNBLOCK {mac}: {resp.StatusCode}");
+            }
+            catch (Exception ex) { AppLogger.Log($"[pfSense] UnblockAsync: {ex.Message}"); }
+        }
+
+        private async Task UnblockOPNsenseAsync(string mac)
+        {
+            try
+            {
+                string alias = string.IsNullOrWhiteSpace(_cfg.OPNsenseMacAlias) ? "wifi_blacklist" : _cfg.OPNsenseMacAlias;
+                string root  = _cfg.OPNsenseUrl.TrimEnd('/');
+                string auth  = "Basic " + Convert.ToBase64String(
+                    Encoding.UTF8.GetBytes($"{_cfg.OPNsenseKey}:{_cfg.OPNsenseSecret}"));
+                foreach (string path in new[]
+                {
+                    $"/api/firewall/alias/delHost/{alias}/{Uri.EscapeDataString(mac)}",
+                    "/api/firewall/alias/reconfigure"   // ilman tätä muutos ei tule voimaan
+                })
+                {
+                    using var req = new HttpRequestMessage(HttpMethod.Post, root + path)
+                        { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+                    req.Headers.Add("Authorization", auth);
+                    using var resp = await _http.SendAsync(req).ConfigureAwait(false);
+                    AppLogger.Log($"[OPNsense] UNBLOCK {mac}: {resp.StatusCode}");
+                    if (!resp.IsSuccessStatusCode) return;
+                }
+            }
+            catch (Exception ex) { AppLogger.Log($"[OPNsense] UnblockAsync: {ex.Message}"); }
+        }
+
+
+        public void Dispose() => _http.Dispose();
     }
 }

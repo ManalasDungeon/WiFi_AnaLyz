@@ -16,7 +16,15 @@ namespace WifiAnalyzerPro
         public int      Rssi     { get; set; }
         public int      Channel  { get; set; }
         public string   Phy      { get; set; }
+        public int      FrequencyMhz { get; set; }
         public DateTime LastSeen { get; set; }
+    }
+
+    public class CaptivePortalInfo
+    {
+        public string Bssid          { get; set; }
+        public string DominantTarget { get; set; }
+        public int    Pct            { get; set; }
     }
 
     public class AnalyzedAccessPoint
@@ -284,6 +292,37 @@ namespace WifiAnalyzerPro
         public bool     HasPmkid       { get; set; }
         /// <summary>True jos havaitsemishetkellä arvioidaan hyökkäysmallia.</summary>
         public bool     IsLikelyAttack { get; set; }
+        public string   Detail         { get; set; }
+    }
+
+    /// <summary>Yksittäinen SSID-vaihto tietyllä BSSID:llä.</summary>
+    public class SsidChangeEvent
+    {
+        public DateTime Time             { get; set; } = DateTime.Now;
+        public string   Bssid            { get; set; }
+        public string   OldSsid          { get; set; }
+        public string   NewSsid          { get; set; }
+        public int      ChangesPerMinute { get; set; }
+    }
+
+    /// <summary>Evil Twin -vahvistushälytys: sama MAC käyttää useita SSID-nimiä.</summary>
+    public class SsidChangeAlert
+    {
+        public DateTime     Time          { get; set; } = DateTime.Now;
+        public string       Bssid         { get; set; }
+        public int          ChangesPerMin { get; set; }
+        public List<string> SeenSsids     { get; set; } = new List<string>();
+        public string       Detail        { get; set; }
+    }
+
+    /// <summary>Rogue DHCP -palvelimen havainto.</summary>
+    public class RogueDhcpAlert
+    {
+        public DateTime Time           { get; set; } = DateTime.Now;
+        public string   ServerMac      { get; set; }
+        public string   ServerIp       { get; set; }
+        public string   OfferedGateway { get; set; }
+        public string   KnownGatewayIp { get; set; }
         public string   Detail         { get; set; }
     }
 }

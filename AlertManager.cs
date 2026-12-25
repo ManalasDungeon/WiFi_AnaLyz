@@ -195,6 +195,7 @@ namespace WifiAnalyzerPro
         private static int Level(string s)
         {
             if (string.IsNullOrEmpty(s)) return 0;
+            if (s == "OWE")          return 1;   // salattu, mutta ilman tunnistautumista
             if (s.Contains("3"))   return 4;   // WPA3 (myös "WPA2/3")
             if (s.Contains("Ent")) return 3;   // WPA2-Enterprise
             if (s.Contains("2"))   return 2;   // WPA2

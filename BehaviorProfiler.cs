@@ -53,6 +53,8 @@ namespace WifiAnalyzerPro
         // ── Asetukset ─────────────────────────────────────────────
         private const int    BaselineMinHours    = 4;    // vähimmäisaika ennen hälytyksiä
         private const double TrafficSpikeX       = 5.0;  // 5× tuntikohtainen baseline → piikki
+        private const long   MinSpikeBytes       = 5_000_000; // alle 5 Mt/h ei ole piikki
+        private const int    MinDnsForRatio      = 50;   // vähemmän ei riitä suhdeluvun laskentaan
         private const int    ArpSweepPerMinute   = 20;   // arp/min kynnys verkkoskannaukseen
         private const double DnsUnknownRatio     = 0.6;  // 60 % tuntemattomia → anomalia
         private const int    DnsWindowMins       = 30;   // DNS-ikkunan pituus
@@ -72,9 +74,10 @@ namespace WifiAnalyzerPro
             // Minimikokoinen lukko slot-nollaukseen — kriittinen osio on vain 3 kenttää
             public readonly object     SlotResetLock = new();
             // Aktiivisuustunnit (0–23) → kuinka monta kertaa havaittu
-            public readonly int[]      HourActivity  = new int[24];
+            public readonly int[]      HourDays      = new int[24];      // päiviä, joina tunti oli aktiivinen
+            public readonly DateTime[] HourLastDay   = new DateTime[24];
             // ARP-aikaikkuna
-            public readonly Queue<DateTime> RecentArps = new();
+            public readonly Queue<(DateTime T, string Target)> RecentArps = new();
             // DNS-aikaikkuna (viimeiset DnsWindowMins min)
             public readonly Queue<(DateTime T, string Host, bool Known)> RecentDns = new();
             public readonly HashSet<string> KnownHosts = new(StringComparer.OrdinalIgnoreCase);
@@ -89,6 +92,9 @@ namespace WifiAnalyzerPro
             public string   LastReason;
             public DateTime LastAlertTime = DateTime.MinValue;
         }
+
+        /// <summary>Kello on vaihdettavissa testejä varten.</summary>
+        internal Func<DateTime> Clock { get; set; } = () => DateTime.Now;
 
         private readonly ConcurrentDictionary<string, State> _states =
             new(StringComparer.OrdinalIgnoreCase);
@@ -131,9 +137,21 @@ namespace WifiAnalyzerPro
 
             Interlocked.Add(ref s.HourlyBytes[h], bytes);
             Interlocked.Increment(ref s.HourlyObs[h]);
-            Interlocked.Increment(ref s.HourActivity[DateTime.Now.Hour]);
+            MarkActive(s);
             Interlocked.Increment(ref s.TotalObs);
-            s.LastSeen = DateTime.Now;
+            s.LastSeen = Clock();
+        }
+
+        /// <summary>Kirjaa, monenako eri päivänä laite on ollut aktiivinen tällä kellonajalla.</summary>
+        private void MarkActive(State s)
+        {
+            var now = Clock();
+            lock (s.SlotResetLock)
+            {
+                if (s.HourLastDay[now.Hour] == now.Date) return;
+                s.HourLastDay[now.Hour] = now.Date;
+                s.HourDays[now.Hour]++;
+            }
         }
 
         /// <summary>Kirjaa DNS/TLS SNI -havainto laitteelle.</summary>
@@ -144,26 +162,27 @@ namespace WifiAnalyzerPro
             lock (s.RecentDns)
             {
                 bool known = s.KnownHosts.Contains(host);
-                s.RecentDns.Enqueue((DateTime.Now, host, known));
+                s.RecentDns.Enqueue((Clock(), host, known));
                 // Siivoa ikkuna
-                var cutoff = DateTime.Now.AddMinutes(-DnsWindowMins);
+                var cutoff = Clock().AddMinutes(-DnsWindowMins);
                 while (s.RecentDns.Count > 0 && s.RecentDns.Peek().T < cutoff)
                     s.RecentDns.Dequeue();
-                // Lisää tunnettuihin vasta jonkun ajan jälkeen (ei heti ensimmäinen kerta)
-                if (known || s.TotalObs > 20) s.KnownHosts.Add(host);
+                // Ensimmäinen kysely on tuntematon, seuraavat tunnettuja. Aiempi ehto riippui
+                // liikennelaskurista, joka ei kasvanut, joten jokainen kysely jäi tuntemattomaksi.
+                if (s.KnownHosts.Count < 20_000) s.KnownHosts.Add(host);
             }
         }
 
         /// <summary>Kirjaa ARP-probe laitteelle (verkkoskannauksen tunnistukseen).</summary>
-        public void RecordArp(string mac)
+        public void RecordArp(string mac, string targetIp)
         {
             if (string.IsNullOrEmpty(mac)) return;
             var s = GetOrCreate(mac, null);
             lock (s.RecentArps)
             {
-                s.RecentArps.Enqueue(DateTime.Now);
-                var cutoff = DateTime.Now.AddMinutes(-1);
-                while (s.RecentArps.Count > 0 && s.RecentArps.Peek() < cutoff)
+                s.RecentArps.Enqueue((Clock(), targetIp ?? ""));
+                var cutoff = Clock().AddMinutes(-1);
+                while (s.RecentArps.Count > 0 && s.RecentArps.Peek().T < cutoff)
                     s.RecentArps.Dequeue();
             }
         }
@@ -191,9 +210,9 @@ namespace WifiAnalyzerPro
                 if (alert == null) continue;
 
                 // Cooldown: sama laite ei hälytä useammin kuin kerran 10 min
-                if ((DateTime.Now - s.LastAlertTime).TotalMinutes < 10) continue;
+                if ((Clock() - s.LastAlertTime).TotalMinutes < 10) continue;
 
-                s.LastAlertTime = DateTime.Now;
+                s.LastAlertTime = Clock();
                 s.LastScore     = alert.Score;
                 s.LastReason    = alert.Rule;
 
@@ -212,10 +231,11 @@ namespace WifiAnalyzerPro
 
             // ── Sääntö 1: Liikennepiiikki ────────────────────────
             int curH     = HourSlot();
-            long curBytes = s.HourlyBytes[curH];
+            // Edellisen viikon arvo samassa paikassa ei ole tämän tunnin liikennettä.
+            long curBytes = s.HourlySlotEpoch[curH] == EpochCycle() ? s.HourlyBytes[curH] : 0;
             // Laske baseline: sama tunti viimeisiltä 7 päivältä (jos dataa)
             double baselineMean = BaselineForCurrentHour(s, curH);
-            if (baselineMean > 0 && curBytes > baselineMean * TrafficSpikeX)
+            if (baselineMean > 0 && curBytes > MinSpikeBytes && curBytes > baselineMean * TrafficSpikeX)
             {
                 double x = curBytes / baselineMean;
                 int score = Math.Min(100, (int)(40 + (x - TrafficSpikeX) * 5));
@@ -225,9 +245,13 @@ namespace WifiAnalyzerPro
             }
 
             // ── Sääntö 2: Yöaktiivisuus (uusi aikaikkuna) ─────────
-            int hour = DateTime.Now.Hour;
-            if (hour >= 0 && hour <= 5 && s.HourActivity[hour] == 0
-                && s.TotalObs > 100) // riittävästi historiaa
+            int hour = Clock().Hour;
+            // Vaatii, että laite on aktiivinen juuri nyt ja että historiaa on usealta päivältä.
+            if (hour >= 0 && hour <= 5
+                && (Clock() - s.LastSeen).TotalMinutes < 5
+                && (Clock() - s.FirstSeen).TotalDays >= 3
+                && s.HourLastDay[hour] == Clock().Date
+                && s.HourDays[hour] == 1)
             {
                 findings.Add(("NIGHT_ACTIVITY",
                     $"Aktiivinen {hour:00}:xx — ei koskaan aiemmin tähän aikaan",
@@ -236,12 +260,17 @@ namespace WifiAnalyzerPro
 
             // ── Sääntö 3: ARP-tulva ───────────────────────────────
             int arpPerMin;
-            lock (s.RecentArps) arpPerMin = s.RecentArps.Count;
+            lock (s.RecentArps)
+            {
+                // Skannaus = monta eri kohdetta. Saman osoitteen toistuva kysely on normaalia.
+                var since = Clock().AddMinutes(-1);
+                arpPerMin = s.RecentArps.Where(a => a.T >= since).Select(a => a.Target).Distinct().Count();
+            }
             if (arpPerMin >= ArpSweepPerMinute)
             {
                 int score = Math.Min(100, 60 + (arpPerMin - ArpSweepPerMinute) * 2);
                 findings.Add(("ARP_SWEEP",
-                    $"{arpPerMin} ARP-kyselyä/min (kynnys {ArpSweepPerMinute})",
+                    $"{arpPerMin} eri kohdetta/min (kynnys {ArpSweepPerMinute})",
                     score));
             }
 
@@ -252,7 +281,7 @@ namespace WifiAnalyzerPro
                 totalDns   = s.RecentDns.Count;
                 unknownDns = s.RecentDns.Count(d => !d.Known);
             }
-            if (totalDns >= 10)
+            if (totalDns >= MinDnsForRatio)
             {
                 double ratio = (double)unknownDns / totalDns;
                 if (ratio >= DnsUnknownRatio)
@@ -302,7 +331,7 @@ namespace WifiAnalyzerPro
         }
 
         private bool IsBaselineReady(State s)
-            => (DateTime.Now - s.FirstSeen).TotalHours >= BaselineMinHours;
+            => (Clock() - s.FirstSeen).TotalHours >= BaselineMinHours;
 
         // ── Julkinen lukurajapinta ─────────────────────────────────
 
@@ -338,31 +367,31 @@ namespace WifiAnalyzerPro
                 return existing;
             }
             if (_states.Count >= MaxProfiles) return new State { MacAddress = mac };
-            var s = new State { MacAddress = mac, Vendor = vendor };
+            var s = new State { MacAddress = mac, Vendor = vendor, FirstSeen = Clock(), LastSeen = Clock() };
             _states[mac] = s;
             return s;
         }
 
         /// <summary>168-tunnin slot (0–167) nykyiselle hetkelle.</summary>
-        private static int HourSlot()
+        private int HourSlot()
         {
             var epoch = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Local);
-            return (int)((DateTime.Now - epoch).TotalHours % 168);
+            return (int)((Clock() - epoch).TotalHours % 168);
         }
 
         /// <summary>
         /// 7 vrk -syklinumero (0, 1, 2, …). Kun HourSlot kiertyy ympäri,
         /// EpochCycle kasvaa — tämä erottaa saman slot-indeksin eri sykleillä.
         /// </summary>
-        private static long EpochCycle()
+        private long EpochCycle()
         {
             var epoch = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Local);
-            return (long)((DateTime.Now - epoch).TotalHours) / 168;
+            return (long)((Clock() - epoch).TotalHours) / 168;
         }
 
         private void Prune()
         {
-            var cutoff = DateTime.Now.AddDays(-8);
+            var cutoff = Clock().AddDays(-8);
             foreach (var kv in _states.ToArray())
                 if (kv.Value.LastSeen < cutoff && _states.TryRemove(kv.Key, out _)) { }
         }

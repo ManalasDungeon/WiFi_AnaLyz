@@ -30,8 +30,13 @@ namespace WifiAnalyzerPro
             if (cfg != null)
             {
                 if (!string.IsNullOrWhiteSpace(cfg.SpeedTestUrl)) _testUrl = cfg.SpeedTestUrl;
-                _intervalSec = Math.Max(10, cfg.SpeedTestIntervalMinutes * 60 / 10);
-                _dlEveryTick = Math.Max(2,  cfg.SpeedTestIntervalMinutes * 2);
+
+                // Ping-kiertosväli pysyy vakiona 30 s.
+                // _dlEveryTick lasketaan niin että DL-testi ajautuu halutulla välillä:
+                //   kokonaisaika = _intervalSec * _dlEveryTick = 30 * (minutes * 2) = minutes * 60
+                // Aiempi bugi: _intervalSec = minutes*60/10 → kokonaisaika = 12*minutes² sekuntia
+                _intervalSec  = 30;
+                _dlEveryTick  = Math.Max(2, cfg.SpeedTestIntervalMinutes * 2);
             }
             _task = Task.Run(() => MeasureLoopAsync(gatewayIp, _cts.Token));
         }

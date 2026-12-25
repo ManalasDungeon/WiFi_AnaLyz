@@ -27,6 +27,14 @@ namespace WifiAnalyzerPro
         private readonly Dictionary<string, AccessPointSnapshot>    _aps    = new();
         private readonly object                                      _lock   = new();
         private readonly ConcurrentDictionary<string, long>         _trafficByBssid = new();
+        // Baseline edellisestä analyysikierroksesta — jotta BehaviorProfilerille
+        // syötetään delta eikä kumulatiivinen kokonaismäärä (#4-bugi)
+        private readonly ConcurrentDictionary<string, long>         _behaviorTrafficBaseline = new(StringComparer.OrdinalIgnoreCase);
+
+        // Threat Intel -osumajono dashboardille — koko ThreatIntelResult tallessa
+        private readonly BoundedQueue<ThreatIntelResult> _tiHits = new(50);
+        // ProcessDns-tapahtumat dashboardille (HostSensor + ETW)
+        private readonly BoundedQueue<ProcessDnsObservation> _processDnsEvents = new(100);
         private readonly ConcurrentDictionary<string, SignalStats>  _signalStats    = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, BeaconInfo>   _beaconIntervals= new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, string>       _securityByBssid= new(StringComparer.OrdinalIgnoreCase);
@@ -46,8 +54,36 @@ namespace WifiAnalyzerPro
         private readonly BehaviorProfiler       _behavior;
         private readonly ThreatIntelClient      _threatIntel;
         private readonly WifiHoneypot           _honeypot;
-        private readonly EapolTracker           _eapolTracker = new();
-        private readonly MeshTopologyTracker    _mesh         = new();
+        private readonly EapolTracker           _eapolTracker = new EapolTracker();
+        // ── v4.5 SensorManager ────────────────────────────────────
+        private SensorManager _sensorMgr;
+
+        // ── v4.6 Plugin-detektorit ────────────────────────────────
+        private readonly DetectorManager _detectorManager = new DetectorManager();
+
+        // ── v4.7 SQLite + PortScanner + IPv6 ─────────────────────
+        private WifiDatabase  _db;
+        private PortScanner   _portScanner;
+        private IPv6Monitor   _ipv6Monitor;
+
+        private readonly MeshTopologyTracker    _mesh         = new MeshTopologyTracker();
+        private readonly SsidChangeTracker      _ssidTracker  = new SsidChangeTracker();
+
+        // ── v4.4 Tietoturvamoduulit ───────────────────────────────
+        private readonly BeaconingDetector    _beaconing    = new BeaconingDetector();
+        private readonly ThreatCorrelator     _correlator   = new ThreatCorrelator();
+        private readonly ArpPoisoningDetector _arpPoison    = new ArpPoisoningDetector();
+        private readonly DnsTunnelDetector    _dnsTunnel    = new DnsTunnelDetector();
+
+        // Rajatut hälytysjonot — BoundedQueue ylikirjoittaa vanhimman kun kapasiteetti täynnä
+        private readonly BoundedQueue<ArpPoisoningAlert>   _arpAlerts        = new BoundedQueue<ArpPoisoningAlert>(50);
+        private readonly BoundedQueue<JA3Result>           _ja3Results       = new BoundedQueue<JA3Result>(100);
+        private readonly BoundedQueue<JA4Result>           _ja4Results       = new BoundedQueue<JA4Result>(100);
+        private readonly BoundedQueue<DnsTunnelAlert>      _dnsTunnelAlerts  = new BoundedQueue<DnsTunnelAlert>(50);
+        private readonly BoundedQueue<RogueDhcpAlert>      _rogueDhcpAlerts  = new BoundedQueue<RogueDhcpAlert>(30);
+        private readonly BoundedQueue<CorrelatedThreatAlert> _correlatedAlerts = new BoundedQueue<CorrelatedThreatAlert>(50);
+        // Audit trail ja rollback
+        private BlockAuditLog _blockAudit;
 
         // Kanavasuositus — lähetetään enintään kerran 30 min
         private DateTime _lastChannelRecommendationAt = DateTime.MinValue;
@@ -178,22 +214,81 @@ namespace WifiAnalyzerPro
                     _threatIntel.EnqueueLookup(obs.Name, tiResult =>
                     {
                         int sev = tiResult.Level == ThreatLevel.Malicious ? 3 : 2;
-                        string detail = $"TI ({tiResult.Source}): {tiResult.Level} — " +
-                            (tiResult.PulseCount > 0 ? $"OTX pulses={tiResult.PulseCount} " : "") +
-                            (tiResult.AbuseScore > 0 ? $"abuse={tiResult.AbuseScore}%" : "");
+
+                        // Kootaan yksityiskohtainen hälytyskuvaus kaikista lähteistä
+                        var sb = new System.Text.StringBuilder();
+                        sb.Append($"TI ({tiResult.Source}): {tiResult.Level} — ");
+                        if (tiResult.PulseCount > 0)  sb.Append($"OTX={tiResult.PulseCount} ");
+                        if (tiResult.AbuseScore  > 0) sb.Append($"Abuse={tiResult.AbuseScore}% ");
+                        if (tiResult.VtMalicious > 0) sb.Append($"VT={tiResult.VtMalicious}/{tiResult.VtTotal} ");
+                        if (!string.IsNullOrEmpty(tiResult.Country))
+                            sb.Append($"[{tiResult.Country}] ");
+                        if (!string.IsNullOrEmpty(tiResult.Org))
+                            sb.Append($"{tiResult.Org} ");
+                        if (!string.IsNullOrEmpty(tiResult.BgpPrefix))
+                            sb.Append($"BGP={tiResult.BgpPrefix}/{tiResult.BgpOriginAsn} ");
+                        if (tiResult.IsVpn)     sb.Append("VPN ");
+                        if (tiResult.IsTor)     sb.Append("TOR ");
+                        if (tiResult.IsHosting) sb.Append("Hosting ");
+                        if (tiResult.Hops?.Count > 0)
+                            sb.Append($"({tiResult.Hops.Count} hyppyä)");
+
+                        string detail = sb.ToString().Trim();
                         _alerts.Add("ThreatIntel", obs.Bssid ?? obs.SourceMac ?? "-", detail);
                         _alertDispatcher?.SendAsync("ThreatIntel", obs.Name, detail, sev);
+
                         if (sev == 3 && !string.IsNullOrEmpty(obs.SourceMac))
-                            _routerContainment?.BlockMac(obs.SourceMac, $"ThreatIntel: {obs.Name}");
-                        // Tallenna osuma dashboardin TI-paneelille
-                        _tiHits.Enqueue((obs.Name, tiResult.Level.ToString(), tiResult.Source, DateTime.Now));
-                        while (_tiHits.Count > 50) _tiHits.TryDequeue(out _);
-                        AppLogger.Log($"[TI] Hälytys: {obs.Name} ({tiResult.Level}) via {obs.SourceMac}");
+                            TryBlock(obs.SourceMac, $"ThreatIntel: {obs.Name}");
+
+                        _tiHits.Enqueue(tiResult);
+                        _correlator.AddIndicator(
+                            obs.SourceMac ?? "", ThreatIndicator.ThreatIntelHit,
+                            _oui.Lookup(obs.SourceMac ?? ""));
+                        _db?.AddIncident("ThreatIntel", obs.SourceMac ?? "-", detail, sev);
+                        AppLogger.Log($"[TI] {obs.Name} [{tiResult.Level}] via {obs.SourceMac} — {detail}");
                     });
             };
             _alertDispatcher = new SecurityAlertDispatcher(cfg);
-            _pcapRecorder       = cfg.EnableAutoCapture ? new PcapRecorder(cfg) : null;
+
+            // RouterContainment ensin — BlockAuditLog tarvitsee sen rollbackia varten
             _routerContainment  = new RouterContainment(cfg);
+
+            _blockAudit      = new BlockAuditLog(_routerContainment,
+                System.IO.Path.Combine(
+                    string.IsNullOrWhiteSpace(cfg.SaveDirectory) ? "." : cfg.SaveDirectory,
+                    "block_audit.json"));
+
+            // SQLite-tietokanta
+            string dbPath = System.IO.Path.Combine(
+                string.IsNullOrWhiteSpace(cfg.SaveDirectory) ? "." : cfg.SaveDirectory,
+                "wifi_data.db");
+            try
+            {
+                _db = new WifiDatabase(dbPath);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[DB] VIRHE: {ex.GetType().Name}: {ex.Message}");
+                AppLogger.Log($"[DB] Avaus epäonnistui: {ex}");
+            }
+
+            // Porttiskanneri
+            _portScanner = new PortScanner();
+            _portScanner.ScanCompleted += OnPortScanCompleted;
+
+            // IPv6/NDP-valvonta
+            _ipv6Monitor = new IPv6Monitor();
+            _ipv6Monitor.RogueRaDetected    += OnRogueRa;
+            _ipv6Monitor.RogueDhcp6Detected += OnRogueDhcp6;
+
+            // Plugin-detektorit: rekisteröi sisäänrakennettu sääntödetektori
+            _detectorManager.Initialize(cfg);
+            _detectorManager.Register(new RuleDetector(
+                System.IO.Path.Combine(
+                    string.IsNullOrWhiteSpace(cfg.SaveDirectory) ? "." : cfg.SaveDirectory,
+                    "detector_rules.json")));
+            _detectorManager.DetectionOccurred += OnPluginDetection;
+            _pcapRecorder       = cfg.EnableAutoCapture ? new PcapRecorder(cfg) : null;
             _behavior        = new BehaviorProfiler();
             _threatIntel     = new ThreatIntelClient(cfg);
             _honeypot        = new WifiHoneypot(cfg.HoneypotSsids);
@@ -201,7 +296,7 @@ namespace WifiAnalyzerPro
             {
                 HoneypotEventOccurred?.Invoke(evt);
                 _alertDispatcher?.SendAsync("Honeypot", evt.SourceMac,
-                    evt.Detail, 3); // honeypot = aina kriittinen
+                    evt.Detail, evt.Confidence >= 70 ? 3 : 1); // tavallinen Probe Request ei ole hyökkäys
             };
 
             if (cfg.EnableLongTermExport)
@@ -242,18 +337,16 @@ namespace WifiAnalyzerPro
         public void Start()
         {
             _oui.LoadIfNeeded();
-            var devices = CaptureDeviceList.Instance;
-            if (devices == null || devices.Count < 1)
-                throw new Exception("Npcap-laitteita ei löytynyt.");
-
-            _device = devices.FirstOrDefault(d =>
-                ((d.Description ?? "").IndexOf("wi-fi",    StringComparison.OrdinalIgnoreCase) >= 0) ||
-                ((d.Description ?? "").IndexOf("wlan",     StringComparison.OrdinalIgnoreCase) >= 0) ||
-                ((d.Description ?? "").IndexOf("wireless", StringComparison.OrdinalIgnoreCase) >= 0))
-                ?? devices.FirstOrDefault()
-                ?? throw new Exception("Sopivaa verkkokorttia ei löytynyt.");
-
-            _device.Open(DeviceModes.Promiscuous, 1000);
+            _learningUntil = DateTime.Now.AddMinutes(2);
+            try { OpenCaptureDevice(); }
+            catch (Exception ex)
+            {
+                // Tukiasemien skannaus toimii ilman Npcapiakin, joten ohjelma jatkaa.
+                _device = null;
+                CaptureStatus = $"ei käytössä (onko Npcap asennettu?): {ex.Message.Split('\n')[0].Trim()}";
+                AppLogger.Log($"[Engine] Pakettikaappaus {CaptureStatus}");
+                return;
+            }
 
             _packetHandler = (_, e) =>
             {
@@ -290,6 +383,77 @@ namespace WifiAnalyzerPro
 
             _device.OnPacketArrival += _packetHandler;
             _device.StartCapture();
+        }
+
+        /// <summary>1 = Ethernet, 127 = 802.11 + radiotap. Voimassa Start-kutsun jälkeen.</summary>
+        public int CaptureLinkType { get; private set; } = 1;
+        public bool   IsCapturing   => _device != null;
+        public string CaptureStatus { get; private set; } = "ei käynnistetty";
+
+        private void OpenCaptureDevice()
+        {
+            var devices = CaptureDeviceList.Instance;
+            if (devices == null || devices.Count < 1)
+                throw new InvalidOperationException("Npcap-laitteita ei löytynyt");
+            _device = SelectWifiDevice(devices)
+                ?? throw new InvalidOperationException("sopivaa verkkokorttia ei löytynyt");
+
+            bool monitor = false;
+            if (_cfg.EnableMonitorMode)
+            {
+                try
+                {
+                    _device.Open(new DeviceConfiguration
+                    {
+                        Mode = DeviceModes.Promiscuous, ReadTimeout = 1000, Monitor = MonitorMode.Active
+                    });
+                    monitor = true;
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"[Engine] Monitor-tila ei onnistunut, jatketaan ilman: {ex.Message}");
+                    try { _device.Close(); } catch { }
+                }
+            }
+            if (!monitor) _device.Open(DeviceModes.Promiscuous, 1000);
+
+            CaptureLinkType = (int)_device.LinkType;
+            if (_pcapRecorder != null) _pcapRecorder.LinkType = CaptureLinkType;
+            CaptureStatus = $"{_device.Description} (linkkityyppi {CaptureLinkType}" +
+                            $"{(monitor ? ", monitor-tila" : "")})";
+            AppLogger.Log($"[Engine] Kaappaus: {CaptureStatus}");
+        }
+
+        /// <summary>
+        /// Valitsee aktiivisen WLAN-sovittimen. Pelkkä nimihaku osui helposti
+        /// "Microsoft Wi-Fi Direct Virtual Adapter" -sovittimeen, jossa ei kulje liikennettä.
+        /// </summary>
+        private static ICaptureDevice SelectWifiDevice(CaptureDeviceList devices)
+        {
+            try
+            {
+                var wlanIds = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                    .Where(n => n.NetworkInterfaceType ==
+                                System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211)
+                    .OrderByDescending(n => n.OperationalStatus ==
+                                System.Net.NetworkInformation.OperationalStatus.Up)
+                    .ThenByDescending(n => n.GetIPProperties().GatewayAddresses.Count)
+                    .Select(n => n.Id);
+                foreach (string id in wlanIds)
+                {
+                    var match = devices.FirstOrDefault(d =>
+                        (d.Name ?? "").Contains(id, StringComparison.OrdinalIgnoreCase));
+                    if (match != null) return match;
+                }
+            }
+            catch (Exception ex) { AppLogger.Log($"[Engine] Sovittimen valinta: {ex.Message}"); }
+
+            bool Has(ICaptureDevice d, string w)
+                => (d.Description ?? "").Contains(w, StringComparison.OrdinalIgnoreCase);
+            return devices.FirstOrDefault(d =>
+                       (Has(d, "wi-fi") || Has(d, "wlan") || Has(d, "wireless")) &&
+                       !Has(d, "virtual") && !Has(d, "direct"))
+                   ?? devices.FirstOrDefault(d => !Has(d, "loopback"));
         }
 
         public void AttachPacketProcessor(Action<byte[], DateTime> processor)
@@ -394,45 +558,190 @@ namespace WifiAnalyzerPro
         public void AttachPassiveScannerEvents(PassiveChannelScanner scanner)
         {
             if (scanner == null) return;
+            // Luo thin wrapper RadioSensor ja delegoi SensorManager:lle
+            var mgr = new SensorManager();
+            mgr.Add(new RadioSensor(scanner));
+            AttachSensorEvents(mgr);
+        }
+
+        /// <summary>
+        /// Kytkee SensorManager:n tapahtumat engineen.
+        /// Tukee kaikkia kolmea sensoritilaa (Radio, Host, Network).
+        /// Toimii myös RadioSensor-only -tilassa taaksepäin yhteensopivasti.
+        /// </summary>
+        public void AttachSensorEvents(SensorManager mgr)
+        {
+            if (mgr == null) return;
+            _sensorMgr = mgr;
 
             // Captive portal: välitä kynnysarvo konfiguraatiosta
             _hiddenNodeTracker.CaptivePortalThresholdPct = _cfg.CaptivePortalDnsThresholdPct;
 
-            // Captive portal -hälytys
-            _hiddenNodeTracker.CaptivePortalDetected += (bssid, dominantTarget) =>
+            // SSID-muutosseuranta: nopea vaihtelu → taso-2 hälytys + dispatcher
+            // HUOMIO: SSID-muutos on AP-tason ilmiö (BSSID muuttaa nimeään).
+            // ThreatCorrelator seuraa CLIENT-laitteiden MAC:eja → ei syötetä korrelaattorille.
+            // Evil Twin on jo täysin erillisessä 3-tason tunnistimessaan.
+            _ssidTracker.RapidChangeSuspected += evt =>
             {
-                string msg = $"Captive portal havaittu: BSSID {bssid}, " +
-                             $"kaikki DNS → {dominantTarget}";
-                _alerts.Add("CaptivePortal", bssid, msg);
-                _alertDispatcher?.SendAsync("CaptivePortal", bssid, msg, 2);
-                AppLogger.Log($"[CaptivePortal] {msg}");
+                string detail = $"BSSID {evt.Bssid}: SSID vaihtuu {evt.ChangesPerMinute} krt/min " +
+                                $"('{evt.OldSsid}' → '{evt.NewSsid}') — todennäköinen Evil Twin / Probe-harvesting";
+                _alerts.Add("EvilTwin", evt.Bssid, detail);
+                _alertDispatcher?.SendAsync("SSID-muutos", evt.Bssid, detail, 2);
             };
 
-            scanner.DeauthReceived += evt =>
+            // Captive portal -hälytys (vain jos DetectCaptivePortal=true)
+            if (_cfg.DetectCaptivePortal)
+            {
+                _hiddenNodeTracker.CaptivePortalDetected += (bssid, dominantTarget) =>
+                {
+                    string msg = $"Captive portal havaittu: BSSID {bssid}, " +
+                                 $"kaikki DNS → {dominantTarget}";
+                    _alerts.Add("CaptivePortal", bssid, msg);
+                    _alertDispatcher?.SendAsync("CaptivePortal", bssid, msg, 2);
+                    AppLogger.Log($"[CaptivePortal] {msg}");
+                };
+            }
+
+            mgr.DeauthReceived += evt =>
             {
                 _deauthTracker.Record(evt);
             };
 
-            scanner.RtsReceived += ch => _hiddenNodeTracker.RecordRts(ch);
-            scanner.CtsReceived += ch => _hiddenNodeTracker.RecordCts(ch);
+            mgr.RtsReceived += ch => _hiddenNodeTracker.RecordRts(ch);
+            mgr.CtsReceived += ch => _hiddenNodeTracker.RecordCts(ch);
 
-            scanner.DnsQueryDetected += (hostname, srcMac, bssid) =>
+            mgr.DnsQueryDetected += (hostname, srcMac, bssid) =>
             {
                 _hiddenNodeTracker.RecordDnsHostname(hostname, srcMac, bssid);
                 if (!string.IsNullOrEmpty(srcMac))
+                {
                     _behavior?.RecordDns(srcMac, hostname);
+                    _beaconing.RecordQuery(srcMac, hostname);
+                    _dnsTunnel.RecordQuery(srcMac, hostname);
+                    // Rekisteröi laite baselineen DNS-kyselyistä
+                    TouchClient(srcMac);
+                }
+                // Plugin-detektorit
+                _detectorManager.DispatchDns(hostname, srcMac, bssid);
             };
 
-            scanner.TlsSniDetected += (sni, srcMac, bssid) =>
+            // DnsWithProcessContext — HostSensor tuottaa prosessikontekstin
+            mgr.DnsWithProcessContext += (domain, pid, processName) =>
+            {
+                _processDnsEvents.Enqueue(new ProcessDnsObservation
+                {
+                    Domain      = domain,
+                    ProcessId   = pid,
+                    ProcessName = processName,
+                });
+                AppLogger.Log($"[ProcessDNS] {processName} PID={pid} → {domain}");
+            };
+
+            mgr.TlsSniDetected += (sni, srcMac, bssid) =>
             {
                 _hiddenNodeTracker.RecordTlsSni(sni, srcMac, bssid);
                 if (!string.IsNullOrEmpty(srcMac))
+                {
                     _behavior?.RecordDns(srcMac, sni);
+                    _beaconing.RecordQuery(srcMac, sni);
+                }
+                // Plugin-detektorit (ja3/ja4 lisätään JA3Detected-handlerissa erikseen)
+                _detectorManager.DispatchTls(sni, srcMac, null, null);
+            };
+
+            // JA3 TLS-sormenjälki
+            mgr.JA3Detected += (ja3Hash, srcMac, sni) =>
+            {
+                var result = new JA3Result
+                {
+                    JA3Hash    = ja3Hash,
+                    SourceMac  = srcMac,
+                    ServerName = sni,
+                };
+                // Tarkista tunnetut haitalliset JA3-hashit (kuten JA4-handleri tekee)
+                if (JA3Fingerprinter.IsKnownMalicious(ja3Hash, out string label))
+                {
+                    result.ThreatLabel    = label;
+                    result.IsKnownMalware = true;
+                    string msg = $"JA3-sormenjälki täsmää: {label} " +
+                                 $"(hash={ja3Hash}) laite={srcMac}";
+                    _alerts.Add("ThreatIntel", srcMac, msg);
+                    _alertDispatcher?.SendAsync("JA3-osuma", srcMac, msg, 2);
+                    _correlator.AddIndicator(srcMac, ThreatIndicator.ThreatIntelHit,
+                        _oui.Lookup(srcMac));
+                    _db?.AddIncident("JA3Malware", srcMac, msg, 2);
+                }
+                _ja3Results.Enqueue(result);
+                _detectorManager.DispatchTls(sni, srcMac, ja3Hash, null);
+            };
+
+            // JA4 TLS-sormenjälki (JA3:n seuraaja)
+            mgr.JA4Detected += (ja4, srcMac, sni) =>
+            {
+                var result = new JA4Result
+                {
+                    JA4        = ja4,
+                    SourceMac  = srcMac,
+                    ServerName = sni,
+                };
+                // Tarkista tunnetut haitalliset JA4-sormenjäljet
+                if (JA4Fingerprinter.IsKnownMalicious(ja4, out string label))
+                {
+                    result.ThreatLabel    = label;
+                    result.IsKnownMalware = true;
+                    string msg = $"JA4-sormenjälki täsmää: {label} (JA4={ja4}) laite={srcMac}";
+                    _alerts.Add("ThreatIntel", srcMac, msg);
+                    _alertDispatcher?.SendAsync("JA4-osuma", srcMac, msg, 2);
+                    _correlator.AddIndicator(srcMac, ThreatIndicator.ThreatIntelHit,
+                        _oui.Lookup(srcMac));
+                }
+                _ja4Results.Enqueue(result);
+                // Plugin-detektorit saavat JA4-hashin TLS-kontekstissa
+                _detectorManager.DispatchTls(sni, srcMac, null, ja4);
+            };
+
+            // ARP-paketti → ArpPoisoningDetector
+            mgr.ArpPacketDetected += (senderMac, senderIp, targetIp, isGratuitous) =>
+            {
+                _arpPoison.RecordArpPacket(senderMac, senderIp, targetIp, isGratuitous);
+                if (!string.IsNullOrEmpty(senderMac))
+                    _behavior?.RecordArp(senderMac, targetIp);
+                // Plugin-detektorit
+                _detectorManager.DispatchArp(senderMac, senderIp, targetIp, isGratuitous);
+                // Baseline: uusi laite?
+                if (_db != null && !string.IsNullOrEmpty(senderMac))
+                {
+                    bool isNew = _db.UpsertDevice(senderMac,
+                        _oui.Lookup(senderMac), senderIp);
+                    if (isNew)
+                    {
+                        string msg = $"Uusi laite: {senderMac} " +
+                                     $"({_oui.Lookup(senderMac)}) IP={senderIp}";
+                        _alerts.Add("NewDevice", senderMac, msg);
+                        _alertDispatcher?.SendAsync("Uusi laite", senderMac, msg, 1);
+                        _db.AddIncident("NewDevice", senderMac, msg, 1);
+                        AppLogger.Log($"[Baseline] {msg}");
+                    }
+                }
+            };
+
+            // IPv6 / NDP / RA Guard
+            mgr.Ipv6PacketDetected += (data, offset, srcMac) =>
+                _ipv6Monitor?.ProcessIpv6Packet(data, offset, srcMac);
+
+            // Rogue DHCP
+            mgr.RogueDhcpDetected += alert =>
+            {
+                _rogueDhcpAlerts.Enqueue(alert);
+                _alerts.Add("RogueDhcp", alert.ServerMac, alert.Detail);
+                _alertDispatcher?.SendAsync("Rogue DHCP", alert.ServerMac, alert.Detail, 3);
+                _correlator.AddIndicator(alert.ServerMac, ThreatIndicator.RogueDhcp,
+                    _oui.Lookup(alert.ServerMac));
             };
 
             // PMF-tiedot välitetään DeauthTracker:ille heti kun Beacon on parsittu.
             // Näin DeauthStorm-hälytyksen yhteydessä tiedetään onko BSSID PMF-kykyinen.
-            scanner.BeaconReceived += info =>
+            mgr.BeaconReceived += info =>
             {
                 if (info != null && !string.IsNullOrEmpty(info.Bssid) &&
                     (info.PmfCapable || info.PmfRequired))
@@ -440,20 +749,72 @@ namespace WifiAnalyzerPro
             };
 
             // Honeypot: Probe Request → WifiHoneypot
-            scanner.ProbeRequestDetected += (srcMac, ssid, data, macOff) =>
+            mgr.ProbeRequestDetected += (srcMac, ssid, data, macOff) =>
             {
                 _honeypot?.ProcessProbeRequest(data, macOff, srcMac);
-                _behavior?.RecordArp(srcMac);
             };
 
             // EAPOL EtherType (0x888E) — behavioral PMKID-keräilymalli
-            // Laskee kuinka monta eri BSSID:tä sama laite kättelee lyhyessä ajassa.
-            // Ei parssi kryptografisia kenttiä (nonce, MIC, PMKID).
-            scanner.EapolFrameDetected += (clientMac, bssidMac) =>
+            mgr.EapolFrameDetected += (clientMac, bssidMac) =>
                 _eapolTracker.RecordEapolFrame(clientMac, bssidMac);
+
+            // ── v4.4 Uudet moduulit: tapahtumakytkennät ──────────────
+
+            _beaconing.BeaconingDetected += alert =>
+            {
+                string msg = alert.Detail;
+                _alerts.Add("Beaconing", alert.SourceMac, msg);
+                _alertDispatcher?.SendAsync("C2 Beaconing", alert.SourceMac, msg,
+                    alert.MatchesKnownInterval ? 3 : 2);
+                _correlator.AddIndicator(alert.SourceMac, ThreatIndicator.Beaconing,
+                    _oui.Lookup(alert.SourceMac));
+            };
+
+            _dnsTunnel.TunnelDetected += alert =>
+            {
+                _dnsTunnelAlerts.Enqueue(alert);
+                _alerts.Add("DnsTunnel", alert.SourceMac, alert.Detail);
+                _alertDispatcher?.SendAsync("DNS-tunneli", alert.SourceMac, alert.Detail, 3);
+                _correlator.AddIndicator(alert.SourceMac, ThreatIndicator.DnsTunneling,
+                    _oui.Lookup(alert.SourceMac));
+            };
+
+            _arpPoison.ArpPoisoningDetected += alert =>
+            {
+                _arpAlerts.Enqueue(alert);
+                int sev = alert.IsGatewaySpoofing ? 3 : 2;
+                _alerts.Add("ArpPoisoning", alert.AttackerMac, alert.Detail);
+                _alertDispatcher?.SendAsync("ARP-myrkytys", alert.AttackerMac, alert.Detail, sev);
+                _correlator.AddIndicator(alert.AttackerMac, ThreatIndicator.ArpPoisoning,
+                    _oui.Lookup(alert.AttackerMac));
+                if (sev == 3)
+                    TryBlock(alert.AttackerMac, "ARP-myrkytys: gateway spoofing");
+            };
+
+
+            _correlator.ThreatEscalated += alert =>
+            {
+                _correlatedAlerts.Enqueue(alert);
+                _alerts.Add("CorrelatedThreat", alert.MacAddress, alert.Detail);
+                _alertDispatcher?.SendAsync("Korreloitu uhka", alert.MacAddress,
+                    alert.Detail, alert.Severity);
+                if (alert.Severity >= 3)
+                    TryBlock(alert.MacAddress, $"Korreloitu uhka: {string.Join("+", alert.Indicators)}");
+            };
         }
 
         /// <summary>Deauth-myrskyt prosessoidaan Update()-kutsun yhteydessä.</summary>
+        /// <summary>Kysytty domain ei ole laitteen nimi, joten sitä ei tallenneta hostnameksi.</summary>
+        private void TouchClient(string mac)
+        {
+            var now = DateTime.Now;
+            if (_lastClientTouch.TryGetValue(mac, out var last) && (now - last).TotalSeconds < 60) return;
+            _lastClientTouch[mac] = now;
+            try { _db?.UpsertDevice(mac, _oui.Lookup(mac)); }
+            catch (Exception ex) { AppLogger.Log($"[DB] {ex.Message}"); }
+        }
+        private readonly ConcurrentDictionary<string, DateTime> _lastClientTouch = new(StringComparer.OrdinalIgnoreCase);
+
         private void ProcessDeauthAlerts()
         {
             var storms = _deauthTracker.DrainAlerts();
@@ -466,8 +827,8 @@ namespace WifiAnalyzerPro
                 int sev = isBroadcast || msg.Contains("VARMENNETTU") ? 3 :
                           msg.Contains("TODENN") ? 2 : 1;
                 _alertDispatcher?.SendAsync(type, bssid, msg, sev);
-                if (sev >= 3) _routerContainment?.BlockMac(bssid,
-                    msg.Length > 60 ? msg.Substring(0, 60) : msg);
+                // Ei estoa: deauth-kehyksen lähettäjä on väärennetty, joten osoite kuuluu
+                // hyökkäyksen kohteelle eli yleensä omalle tukiasemalle.
 
                 // PCAP-nauhoitus kriittisestä deauth-hyökkäyksestä
                 if (sev >= 3 && _pcapRecorder != null)
@@ -486,6 +847,206 @@ namespace WifiAnalyzerPro
         public ThreatIntelClient    GetThreatIntelClient() => _threatIntel;
         public string               ThreatIntelStatus     => _threatIntel?.Status ?? "";
         public MeshTopologyTracker  GetMeshTracker()      => _mesh;
+        public SsidChangeTracker    GetSsidTracker()      => _ssidTracker;
+
+
+        /// <summary>
+        /// Estää MAC:n vain jos EnforcementMode == Enforce.
+        /// Recommend-tilassa lähettää vain hälytyksen ilman estoa.
+        /// Observe-tilassa ei tee mitään.
+        /// </summary>
+        private void TryBlock(string mac, string reason, int severity = 2)
+        {
+            if (string.IsNullOrEmpty(mac)) return;
+            if (BlockGuard.IsProtected(mac, GetProtectedMacs(mac)))
+            {
+                AppLogger.Log($"[Enforce] {mac} on suojattu laite — ei estetä ({reason})");
+                return;
+            }
+            AppLogger.Log($"[Enforce:{_cfg.EnforcementMode}] {mac} — {reason}");
+            switch (_cfg.EnforcementMode)
+            {
+                case EnforcementMode.Enforce when !_routerContainment.HasTargets:
+                    // Ilman reititintä estoa ei tapahdu, joten sitä ei kirjata toteutuneeksi
+                    _blockAudit?.Record(mac, reason, severity, confirmed: false);
+                    break;
+                case EnforcementMode.Enforce:
+                    _routerContainment?.BlockMac(mac, reason);
+                    _blockAudit?.Record(mac, reason, severity, confirmed: true);
+                    break;
+                case EnforcementMode.Recommend:
+                    // Hälytys on jo lähetetty kutsuvassa koodissa
+                    _blockAudit?.Record(mac, reason, severity, confirmed: false);
+                    break;
+                case EnforcementMode.Observe:
+                    // Vain lokitus — tehty AppLogger.Log:ssa yllä
+                    break;
+            }
+        }
+
+        /// <summary>Välittää gateway-IP:n ARP-myrkytys- ja Rogue DHCP -tunnistimille.</summary>
+        private IEnumerable<string> GetProtectedMacs(string candidate)
+        {
+            var list = new List<string>(_cfg.ProtectedMacs ?? new List<string>());
+            list.AddRange(NetworkInfo.GetOwnMacs());
+            if (ConnectedBssidSafe != null) list.Add(ConnectedBssidSafe);
+            list.Add(_arpPoison.GatewayMac);
+            try { if (_db?.GetDevice(candidate)?.Trusted == true) list.Add(candidate); } catch { }
+            return list.Where(m => !string.IsNullOrEmpty(m));
+        }
+
+        public void SetGatewayIp(string gwIp)
+        {
+            if (string.IsNullOrEmpty(gwIp)) return;
+            _arpPoison.SetGateway(gwIp, "");
+
+            // IPv6Monitor tarvitsee IPv6-gatewayn — IPv4-osoitetta ei voi antaa sille.
+            // Etsitään IPv6 default gateway erikseen; jos ei löydy, jätetään tyhjäksi.
+            string gwIp6 = NetworkInfo.GetDefaultGatewayIpv6();
+            if (!string.IsNullOrEmpty(gwIp6))
+                _ipv6Monitor?.SetKnownGatewayIpv6(gwIp6);
+        }
+
+
+        // ── Porttiskannaus ────────────────────────────────────────
+
+        /// <summary>
+        /// Käynnistää porttiskannauksen yhdelle laitteelle.
+        /// Tulokset tallennetaan tietokantaan ja lähetetään dashboardille.
+        /// </summary>
+        public async System.Threading.Tasks.Task ScanDeviceAsync(
+            string ipAddress, string macAddress = null)
+        {
+            if (_portScanner == null) return;
+            if (!NetworkInfo.IsPrivateIpv4(ipAddress))
+            {
+                AppLogger.Log($"[PortScan] Ohitettu, ei lähiverkon osoite: {ipAddress}");
+                return;
+            }
+            var device = _db?.GetDevice(macAddress ?? "");
+            System.Collections.Generic.List<int> prevPorts = null;
+            if (device?.OpenPorts != null)
+            {
+                try { prevPorts = System.Text.Json.JsonSerializer
+                        .Deserialize<System.Collections.Generic.List<int>>(device.OpenPorts); }
+                catch { }
+            }
+            await _portScanner.ScanAsync(ipAddress, macAddress, prevPorts)
+                              .ConfigureAwait(false);
+        }
+
+        private void OnPortScanCompleted(PortScanResult result)
+        {
+            // Tallenna tietokantaan
+            if (_db != null && !string.IsNullOrEmpty(result.MacAddress))
+            {
+                string json = System.Text.Json.JsonSerializer.Serialize(result.OpenPorts);
+                _db.UpdatePorts(result.MacAddress, json);
+                _db.AddIncident("PortScan", result.MacAddress,
+                    $"Skannaus: {result.OpenPorts.Count} avointa porttia — " +
+                    PortScanner.FormatPorts(result.OpenPorts), 1);
+            }
+            // Uudet portit → hälytys
+            if (result.NewPorts.Any())
+            {
+                string msg = $"Uudet portit: {result.MacAddress} " +
+                             $"({PortScanner.FormatPorts(result.NewPorts)})";
+                _alerts.Add("NewPort", result.MacAddress, msg);
+                _alertDispatcher?.SendAsync("Uusi portti", result.MacAddress, msg, 2);
+                _db?.AddIncident("NewPort", result.MacAddress, msg, 2);
+                AppLogger.Log($"[PortScan] {msg}");
+            }
+        }
+
+        // ── IPv6 handler-metodit ──────────────────────────────────
+
+        private void OnRogueRa(RaGuardAlert alert)
+        {
+            _alerts.Add("RogueRA", alert.SrcMac, alert.Detail);
+            _alertDispatcher?.SendAsync("Rogue RA", alert.SrcMac, alert.Detail, 3);
+            _correlator.AddIndicator(alert.SrcMac, ThreatIndicator.ArpPoisoning,
+                _oui.Lookup(alert.SrcMac));
+            _db?.AddIncident("RogueRA", alert.SrcMac, alert.Detail, 3);
+        }
+
+        private void OnRogueDhcp6(Dhcp6Alert alert)
+        {
+            _alerts.Add("RogueDHCPv6", alert.ServerMac, alert.Detail);
+            _alertDispatcher?.SendAsync("Rogue DHCPv6", alert.ServerMac, alert.Detail, 3);
+            _correlator.AddIndicator(alert.ServerMac, ThreatIndicator.RogueDhcp,
+                _oui.Lookup(alert.ServerMac));
+            _db?.AddIncident("RogueDHCPv6", alert.ServerMac, alert.Detail, 3);
+        }
+
+        // ── Tietokanta-API (dashboardille) ────────────────────────
+
+        public List<IncidentRecord> GetRecentIncidents(int limit = 50)
+            => _db?.GetRecentIncidents(limit) ?? new List<IncidentRecord>();
+
+        public List<BaselineDevice> GetBaselineDevices()
+            => _db?.GetAllDevices() ?? new List<BaselineDevice>();
+
+        public PortScanner GetPortScanner() => _portScanner;
+
+        /// <summary>Kirjoittaa tuoreen wifi_report.js:n käynnistyksen yhteydessä.</summary>
+        public void ForceWriteJs(string jsPath)
+            => _exporter.WriteJs(jsPath);
+
+        public void TrustDevice(string mac, bool trusted = true)
+        {
+            _db?.TrustDevice(mac, trusted);
+            AppLogger.Log($"[DB] {(trusted ? "Luotettu" : "Ei-luotettu")}: {mac}");
+        }
+
+        /// <summary>Käynnistää manuaalisen PCAP-nauhoituksen dashboardin napista.</summary>
+        public void StartManualPcap(string reason = "Manual")
+        {
+            if (_pcapRecorder == null)
+            {
+                AppLogger.Log("[PCAP] EnableAutoCapture ei ole päällä — nauhoitus ei onnistu");
+                return;
+            }
+            // Ethernet-kehyksissä ei ole BSSID:tä, joten nauhoitetaan kaikki oma liikenne
+            string bssid = CaptureLinkType == 1 ? null : ConnectedBssidSafe;
+            AppLogger.Log($"[PCAP] Manuaalinen nauhoitus käynnistetty: {reason}");
+            _pcapRecorder.Start(bssid, reason, AttachPacketProcessor, DetachPacketProcessor);
+        }
+
+
+
+        // ── Plugin-detektorien käsittely ──────────────────────────
+
+        /// <summary>
+        /// Rekisteröi custom-detektorin. Kutsutaan Program.cs:sta tai plugin-latauksessa.
+        /// </summary>
+        public void RegisterDetector(IDetector detector)
+            => _detectorManager.Register(detector);
+
+        /// <summary>Palauttaa rekisteröityjen detektorien tilan dashboardille.</summary>
+        public List<DetectorStatus> GetDetectorStatus()
+            => _detectorManager.GetStatus();
+
+        /// <summary>
+        /// Kutsutaan kun mikä tahansa plugin-detektori tuottaa havainnon.
+        /// Hoitaa hälytyksen, dispatcherin ja korrelaattorin syötön yhtenäisesti.
+        /// </summary>
+        private void OnPluginDetection(DetectionResult r)
+        {
+            if (r == null || string.IsNullOrEmpty(r.MacAddress)) return;
+
+            _alerts.Add(r.AlertCategory ?? "Custom", r.MacAddress, r.Detail);
+            _alertDispatcher?.SendAsync(r.DetectorName ?? "Detektori",
+                r.MacAddress, r.Detail, r.Severity);
+
+            // Syötä korrelaattorille jos indikaattori annettu
+            if (r.Indicator.HasValue)
+                _correlator.AddIndicator(r.MacAddress, r.Indicator.Value,
+                    _oui.Lookup(r.MacAddress));
+
+            AppLogger.Log($"[Plugin] {r.DetectorName}: {r.MacAddress} — {r.Detail}");
+        }
+
+
         public string ExportComplianceReport(ComplianceReport r)
             => _exporter.ExportComplianceReport(r, _cfg.SaveDirectory ?? ".");
         public List<string>         GetRouterBlockLog()  => _routerContainment?.GetBlockLog() ?? new System.Collections.Generic.List<string>();
@@ -515,9 +1076,19 @@ namespace WifiAnalyzerPro
                 {
                     string ssid = net.Ssid?.ToString();
                     if (string.IsNullOrEmpty(ssid)) continue;
-                    string sec = MapAuthAlgorithm(net.AuthenticationAlgorithm, net.CipherAlgorithm);
-                    if (sec != null && !ssidSecurity.ContainsKey(ssid))
-                        ssidSecurity[ssid] = sec;
+                    string sec = MapAuthAlgorithm(net.AuthenticationAlgorithm);
+                    if (sec == null) continue;
+                    if (!ssidSecurity.TryGetValue(ssid, out string other)) { ssidSecurity[ssid] = sec; continue; }
+                    if (other == sec || other == "") continue;
+
+                    // Sama nimi kahdella eri salauksella. Avoin kopio suojatusta verkosta on Evil Twinin tunnusmerkki.
+                    ssidSecurity[ssid] = ""; // ei voi päätellä, kumpi kuuluu millekin BSSID:lle
+                    if (sec is "Open" or "WEP" || other is "Open" or "WEP")
+                    {
+                        string msg = $"Epäilyttävä '{ssid}': verkko näkyy sekä suojattuna että suojaamattomana ({other} / {sec})";
+                        _alerts.Add("EvilTwin", ssid, msg);
+                        _alertDispatcher?.SendAsync("EvilTwin", ssid, msg, 2);
+                    }
                 }
 
                 if (ssidSecurity.Count == 0) return;
@@ -532,7 +1103,7 @@ namespace WifiAnalyzerPro
                         string bssid = kv.Key;
                         string ssid  = kv.Value.Ssid ?? "";
                         if (_securityByBssid.ContainsKey(bssid)) continue; // passiivinen tieto etusijalla
-                        if (ssidSecurity.TryGetValue(ssid, out string sec))
+                        if (ssidSecurity.TryGetValue(ssid, out string sec) && sec != "")
                             _securityByBssid[bssid] = sec;
                     }
                 }
@@ -541,43 +1112,93 @@ namespace WifiAnalyzerPro
         }
 
         /// <summary>
-        /// Muuntaa ManagedNativeWifi AuthenticationAlgorithm-arvon
-        /// ohjelman sisäiseen tietoturvatunnisteeseen.
-        ///
-        /// Käytetään int-vertailua enumin nimien sijaan — Windows API:n
-        /// DOT11_AUTH_ALGORITHM ja DOT11_CIPHER_ALGORITHM -vakioarvot eivät
-        /// muutu ManagedNativeWifi-kirjaston versiosta riippumatta.
-        ///
-        /// DOT11_AUTH_ALGORITHM:
-        ///   1 = Open, 2 = SharedKey/WEP
-        ///   3 = WPA-Enterprise, 4 = WPA-Personal (PSK)
-        ///   5 = WPA-None (ad hoc)
-        ///   6 = WPA2-Enterprise (RSNA), 7 = WPA2-Personal (RSNA-PSK)
-        ///   0x80000001 = IhvExtension (WPA3-SAE / OWE Windowsissa)
-        ///
-        /// DOT11_CIPHER_ALGORITHM:
-        ///   0 = None, 1 = WEP40, 2 = TKIP, 4 = CCMP-128 (AES)
-        ///   6 = GCMP-128, 8 = GCMP-256 (WPA3-tyypilliset)
+        /// Muuntaa ManagedNativeWifi-kirjaston arvon ohjelman tunnisteeksi. Vertailu tehdään
+        /// nimillä: kirjaston numerot poikkeavat Windowsin DOT11_AUTH_ALGORITHM-vakioista,
+        /// minkä takia WPA3-verkot näkyivät aiemmin tuntemattomina ("?").
         /// </summary>
-        private static string MapAuthAlgorithm(
-            AuthenticationAlgorithm auth, CipherAlgorithm cipher)
+        internal static string MapAuthAlgorithm(AuthenticationAlgorithm auth) => auth switch
         {
-            int a = (int)auth;
-            int c = (int)cipher;
+            AuthenticationAlgorithm.Open         => "Open",
+            AuthenticationAlgorithm.Shared       => "WEP",
+            AuthenticationAlgorithm.WPA          => "WPA",
+            AuthenticationAlgorithm.WPA_PSK      => "WPA",
+            AuthenticationAlgorithm.WPA_NONE     => "WPA",
+            AuthenticationAlgorithm.RSNA         => "WPA2-Ent",
+            AuthenticationAlgorithm.RSNA_PSK     => "WPA2",
+            AuthenticationAlgorithm.WPA3_ENT     => "WPA3-Ent",
+            AuthenticationAlgorithm.WPA3_ENT_192 => "WPA3-Ent",
+            AuthenticationAlgorithm.WPA3_SAE     => "WPA3",
+            AuthenticationAlgorithm.OWE          => "OWE",
+            _ => null
+        };
 
-            if (a == 1) return "Open";          // DOT11_AUTH_ALGO_80211_OPEN
-            if (a == 2) return "WEP";           // DOT11_AUTH_ALGO_80211_SHARED_KEY
-            if (a == 3) return "WPA";           // DOT11_AUTH_ALGO_WPA (Enterprise)
-            if (a == 4) return "WPA";           // DOT11_AUTH_ALGO_WPA_PSK (Personal)
-            if (a == 5) return "WPA";           // DOT11_AUTH_ALGO_WPA_NONE (ad hoc)
-            if (a == 6) return "WPA2-Ent";      // DOT11_AUTH_ALGO_RSNA (Enterprise)
-            if (a == 7)                         // DOT11_AUTH_ALGO_RSNA_PSK (Personal)
+        // Uudet tukiasemat odottavat salaustiedon saapumista ennen vertailua
+        private readonly Dictionary<string, DateTime> _evilTwinPending = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DateTime> _lastDbTouch     = new(StringComparer.OrdinalIgnoreCase);
+        private DateTime _learningUntil = DateTime.MinValue;
+
+        /// <summary>Päivittää laitekannan enintään kerran minuutissa. Palauttaa true täysin uudelle laitteelle.</summary>
+        private bool TouchDeviceBaseline(string bssid, string ssid, int channel, DateTime now)
+        {
+            bool firstThisSession = !_lastDbTouch.TryGetValue(bssid, out var last);
+            if (!firstThisSession && (now - last).TotalSeconds < 60) return false;
+            _lastDbTouch[bssid] = now;
+            if (_db == null) return firstThisSession;
+            try
             {
-                // GCMP-128=6 tai GCMP-256=8 viittaa WPA3-yhteensopivaan laitteeseen
-                if (c == 6 || c == 8) return "WPA2/3";
-                return "WPA2";
+                string vendor = _oui.Lookup(bssid);
+                bool isNew = _db.UpsertDevice(bssid, vendor, "", ssid);
+                if (isNew)
+                    _db.AddIncident("NewDevice", bssid, $"Uusi AP: '{ssid}' {bssid} ({vendor}) CH{channel}", 1);
+                return isNew;
             }
-            if (a == unchecked((int)0x80000001)) return "WPA3"; // IhvExtension → WPA3-SAE / OWE
+            catch (Exception ex) { AppLogger.Log($"[DB] {ex.Message}"); return firstThisSession; }
+        }
+
+        /// <summary>
+        /// Vertaa uutta tukiasemaa saman nimen tunnettuihin. Aiempi vertailu ei koskaan
+        /// käynnistynyt, koska uusi BSSID lisättiin tunnettujen joukkoon ennen sitä.
+        /// </summary>
+        private void CheckEvilTwin(string bssid, string ssid, DateTime now,
+            List<(string type, string bssid, string msg)> pending)
+        {
+            if (!_evilTwinPending.TryGetValue(bssid, out var since)) return;
+            if (string.IsNullOrEmpty(ssid)) return;
+            _securityByBssid.TryGetValue(bssid, out string sec);
+            // Salaustieto päivittyy 30 s välein; odotetaan sitä enintään minuutti
+            if (string.IsNullOrEmpty(sec) && (now - since).TotalSeconds < 60) return;
+            _evilTwinPending.Remove(bssid);
+
+            if (!_ssidToBssids.TryGetValue(ssid, out var group)) return;
+            var siblings = group
+                .Where(b => !_evilTwinPending.ContainsKey(b))
+                .Select(b => new EvilTwinEvaluator.KnownAp(b,
+                    _securityByBssid.TryGetValue(b, out var x) ? x : ""));
+            string why = EvilTwinEvaluator.Evaluate(bssid, sec, siblings, _cfg.MacRandomizationFilter, out _);
+            if (why != null) pending.Add(("EvilTwin", bssid, $"Epäilyttävä '{ssid}': {why}"));
+        }
+
+        /// <summary>
+        /// Lukee yhdistetyn tukiaseman. Tämä puuttui, joten yhdistetty verkko, roaming,
+        /// mesh-seuranta ja kanavasuositus eivät toimineet.
+        /// </summary>
+        private string ReadConnectedBssid()
+        {
+            try
+            {
+                foreach (var itf in NativeWifi.EnumerateInterfaces())
+                {
+                    var (result, conn) = NativeWifi.GetCurrentConnection(itf.Id);
+                    if (result != ActionResult.Success || conn?.Bssid == null) continue;
+                    string bssid = conn.Bssid.ToString();
+                    // Oman verkon salaus saadaan suoraan yhteydestä
+                    string sec = MapAuthAlgorithm(conn.AuthenticationAlgorithm);
+                    if (sec != null) _securityByBssid[bssid] = sec;
+                    return bssid;
+                }
+            }
+            catch (UnauthorizedAccessException) { _scanLastErrorHint = "Vihje: Location-permission voi puuttua (Win11 24H2+)."; }
+            catch (Exception ex) { AppLogger.Log($"[Update] Yhteys: {ex.Message}"); }
             return null;
         }
 
@@ -587,17 +1208,9 @@ namespace WifiAnalyzerPro
             var now = DateTime.Now;
 
             string connBeforeUpdate = ConnectedBssidSafe;
-            try
-            {
-                foreach (var itf in NativeWifi.EnumerateInterfaces())
-                {
-                    var (result, conn) = NativeWifi.GetCurrentConnection(itf.Id);
-                    if (result == ActionResult.Success && conn?.Bssid != null)
-                        ConnectedBssidSafe = conn.Bssid.ToString();
-                }
-            }
-            catch (UnauthorizedAccessException) { _scanLastErrorHint = "Vihje: Location-permission voi puuttua (Win11 24H2+)."; }
-            catch (Exception ex) { AppLogger.Log($"[Update] Yhteys: {ex.Message}"); }
+            ConnectedBssidSafe = ReadConnectedBssid();
+            // ConnectedBssidSafe päivitetään BSS-skannauksen yhteydessä
+            // suoraan PassiveChannelScanner:n beacon-datan perusteella.
 
             // ── Roaming-jäljitys ─────────────────────────────────────
             string connNow = ConnectedBssidSafe;
@@ -619,7 +1232,7 @@ namespace WifiAnalyzerPro
             if (ShouldTriggerScan(now)) TryStartActiveScan(now, forced: false);
 
             IEnumerable<BssNetworkPack> all;
-            try   { all = NativeWifi.EnumerateBssNetworks(); }
+            try   { all = NativeWifi.EnumerateBssNetworks().ToList(); } // haku on laiska: ilman ToListiä virhe ohittaisi catchin
             catch (UnauthorizedAccessException) { _scanLastErrorHint = "Vihje: Location-permission voi puuttua."; all = Enumerable.Empty<BssNetworkPack>(); }
             catch (Exception ex) { AppLogger.Log($"[Update] BSS: {ex.Message}"); all = Enumerable.Empty<BssNetworkPack>(); }
 
@@ -644,13 +1257,19 @@ namespace WifiAnalyzerPro
                     string newPhy  = ap.PhyType.ToString();
 
                     if (!_aps.TryGetValue(bssid, out var entry))
-                    { entry = new AccessPointSnapshot(); _aps[bssid] = entry; anyChange = true; }
+                    {
+                        entry = new AccessPointSnapshot();
+                        _aps[bssid] = entry;
+                        anyChange = true;
+                    }
+                    bool isNewAp = TouchDeviceBaseline(bssid, newSsid, newCh, now);
 
                     if (entry.Ssid != newSsid || entry.Rssi != newRssi ||
                         entry.Channel != newCh || entry.Phy != newPhy) anyChange = true;
 
                     entry.Bssid = bssid; entry.Ssid = newSsid; entry.Rssi = newRssi;
                     entry.Channel = newCh; entry.Phy = newPhy; entry.LastSeen = now;
+                    entry.FrequencyMhz = ap.Frequency / 1000; // kirjasto antaa kilohertsit
 
                     int cap    = Math.Max(20, _cfg.MaxHistoryPoints);
                     var stats  = _signalStats.GetOrAdd(bssid, _ => new SignalStats(cap));
@@ -666,59 +1285,27 @@ namespace WifiAnalyzerPro
                         if (!_ssidToBssids.ContainsKey(newSsid))
                             _ssidToBssids[newSsid] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                         _ssidToBssids[newSsid].Add(bssid);
-                        if (_cfg.AlertOnNewAp)
+                        if (isNewAp && now > _learningUntil) _evilTwinPending[bssid] = now;
+                        if (_cfg.AlertOnNewAp && isNewAp)
                             pending.Add(("NewAP", bssid, $"Uusi AP: '{newSsid}' RSSI {newRssi} dBm CH{newCh}"));
                     }
                     else if (!string.Equals(knownSsid, newSsid, StringComparison.Ordinal))
                     {
-                        pending.Add(("EvilTwin", bssid, $"SSID muuttui! '{knownSsid}' → '{newSsid}'"));
-                        _knownSsidByBssid[bssid] = newSsid; anyChange = true;
-                    }
-                    else
-                    {
-                        if (_ssidToBssids.TryGetValue(newSsid, out var siblings) && !siblings.Contains(bssid))
+                        // Piilotettu verkko näkyy vuoroin tyhjänä ja nimellä — se ei ole nimenvaihto.
+                        if (knownSsid.Length > 0 && newSsid.Length > 0)
+                            pending.Add(("EvilTwin", bssid, $"SSID muuttui! '{knownSsid}' → '{newSsid}'"));
+                        if (newSsid.Length > 0)
                         {
-                            _ssidToBssids[newSsid].Add(bssid);
-                            string newOui = OuiDatabase.Normalize(bssid);
-                            _securityByBssid.TryGetValue(bssid, out string newSec);
-                            newSec ??= "";
-
-                            foreach (var sibBssid in siblings)
-                            {
-                                if (_knownApDetails.TryGetValue(sibBssid, out var sibDetails))
-                                {
-                                    // MAC-randomisaatiosuodatin
-                                    bool sibRandom = _cfg.MacRandomizationFilter && AlertManager.IsMacRandomized(bssid);
-                                    if (sibRandom) break;
-
-                                    bool diffVendor = newOui != sibDetails.Oui &&
-                                                      newOui.Length == 6 && sibDetails.Oui.Length == 6;
-
-                                    // KORJAUS: Käytä sisaruksen ajantasaista tietoturvaa.
-                                    // _knownApDetails tallennettiin ensimmäisellä havaitsemishetkellä,
-                                    // jolloin tietoturva saattoi olla vielä tyhjä "".
-                                    // UpdateSecurity() päivittää _knownApDetails:n kun tieto saapuu,
-                                    // mutta varmuuden vuoksi tarkistetaan myös _securityByBssid.
-                                    string sibSec = string.IsNullOrEmpty(sibDetails.Security) &&
-                                                    _securityByBssid.TryGetValue(sibBssid, out string freshSibSec)
-                                                    ? freshSibSec ?? ""
-                                                    : sibDetails.Security;
-
-                                    bool secDowngrade = AlertManager.IsSecurityDowngrade(sibSec, newSec);
-                                    if (diffVendor || secDowngrade)
-                                    {
-                                        var parts = new List<string>(2);
-                                        if (diffVendor)   parts.Add($"eri valmistaja ({newOui} vs {sibDetails.Oui})");
-                                        if (secDowngrade) parts.Add($"heikompi salaus ({sibSec} → {newSec})");
-                                        pending.Add(("EvilTwin", bssid,
-                                            $"Epäilyttävä '{newSsid}': {string.Join(", ", parts)}"));
-                                        break;
-                                    }
-                                }
-                            }
-                            _knownApDetails[bssid] = (newOui, newSec, newCh);
+                            if (_ssidToBssids.TryGetValue(knownSsid, out var oldGroup)) oldGroup.Remove(bssid);
+                            if (!_ssidToBssids.TryGetValue(newSsid, out var newGroup))
+                                _ssidToBssids[newSsid] = newGroup = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            newGroup.Add(bssid);
+                            _knownSsidByBssid[bssid] = newSsid;
                         }
+                        anyChange = true;
                     }
+
+                    CheckEvilTwin(bssid, newSsid, now, pending);
 
                     bool wasWeak = _alerts.IsWeakSignal(bssid);
                     if (!wasWeak && newRssi <= _cfg.RssiAlertThreshold)
@@ -743,6 +1330,8 @@ namespace WifiAnalyzerPro
                     _knownSsidByBssid.TryGetValue(key, out var oldSsid);
                     _knownSsidByBssid.Remove(key);
                     _knownApDetails.Remove(key);
+                    _evilTwinPending.Remove(key);
+                    _behaviorTrafficBaseline.TryRemove(key, out _);
                     _alerts.SetWeakSignal(key, false);
                     if (oldSsid != null && _ssidToBssids.TryGetValue(oldSsid, out var siblings))
                         siblings.Remove(key);
@@ -757,14 +1346,16 @@ namespace WifiAnalyzerPro
                     int conf = m.Contains("VARMENNETTU") ? 3 : m.Contains("heikompi") ? 2 : 1;
                     _alertDispatcher?.SendAsync("EvilTwin", b, m, conf);
                     if (conf >= 2 && _pcapRecorder != null) TriggerPcap(b, "EvilTwin");
-                    if (conf >= 2) _routerContainment?.BlockMac(b,
-                        $"Evil Twin: {m.Substring(0, Math.Min(60, m.Length))}");
+                    if (conf >= 2) TryBlock(b, $"Evil Twin: {m.Substring(0, Math.Min(60, m.Length))}");
 
                 }
             }
 
             // Käsittele deauth-myrskyhälytykset
             ProcessDeauthAlerts();
+
+            // SSID-muutosseuranta delegoidaan SsidChangeTracker:lle
+            // (kutsutaan GetAnalysisSnapshot:ssa kunkin AP:n kohdalla)
 
             // Täydennä tietoturvatiedot WLAN API:sta niille AP:ille joille passiivinen
             // skannaus ei ole vielä toimittanut tietoa.
@@ -796,7 +1387,8 @@ namespace WifiAnalyzerPro
                     {
                         Bssid    = kv.Value.Bssid,    Ssid    = kv.Value.Ssid,
                         Rssi     = kv.Value.Rssi,     Channel = kv.Value.Channel,
-                        Phy      = kv.Value.Phy,      LastSeen = kv.Value.LastSeen
+                        Phy      = kv.Value.Phy,      LastSeen = kv.Value.LastSeen,
+                        FrequencyMhz = kv.Value.FrequencyMhz
                     };
             }
 
@@ -827,11 +1419,10 @@ namespace WifiAnalyzerPro
                 var    snap  = kv.Value;
                 long   bytes = _trafficByBssid.TryGetValue(bssid, out var b) ? b : 0;
 
-                // KORJAUS 1: Syötä liikennebytejä BehaviorProfilerille.
-                // Ilman tätä HourlyBytes[h] pysyy aina nollana → TRAFFIC_SPIKE ja
-                // DATA_EXFIL -säännöt eivät voi koskaan laueta.
-                if (bytes > 0)
-                    _behavior?.RecordTraffic(bssid, _oui.Lookup(bssid) ?? "", bytes);
+                // KORJAUS 1+4: Syötä DELTA-liikennebytejä BehaviorProfilerille.
+                // Aiempi bugi (#4): kumulatiivinen _trafficByBssid-arvo syötettiin
+                // joka kierroksella → profilerille kertyi moninkertainen summa.
+                // Nyt lasketaan delta edellisestä kierroksesta.
                 double base_ = (100 + snap.Rssi) + (Math.Log10(bytes + 1) * 5.0);
                 int    ch    = snap.Channel;
 
@@ -848,7 +1439,7 @@ namespace WifiAnalyzerPro
                 _passiveInfoByBssid.TryGetValue(bssid, out PassiveBeaconInfo passiveInfo);
 
                 // Pieni bonus 5/6 GHz -kanaville: luonnostaan vähemmän ruuhkautuneita
-                string band = ChannelAnalyzer.PhyToBand(snap.Phy, ch);
+                string band = ChannelAnalyzer.PhyToBand(snap.Phy, ch, snap.FrequencyMhz);
                 double bandBonus = band switch { "5 GHz" => 3.0, "6 GHz" => 5.0, _ => 0.0 };
 
                 // KORJAUS: Yhteyden bonus 0.01 → 5.0, jotta yhdistetty AP pysyy listan kärjessä
@@ -923,11 +1514,36 @@ namespace WifiAnalyzerPro
                             ? tag.Trim() : ap.MeshNote + tag;
                 }
             }
+            // Enable6GhzSupport=false → suodata 6 GHz AP:t pois tuloksista
+            if (!_cfg.Enable6GhzSupport)
+                result.RemoveAll(ap => ap.Band == "6 GHz");
+
             return result;
+        }
+
+        /// <summary>
+        /// Kutsutaan kerran kierroksessa. Tämä oli aiemmin GetAnalysisSnapshotissa, jota myös
+        /// dashboardin HTTP-pyynnöt kutsuvat, joten samat tapahtumat kirjautuivat useasti.
+        /// </summary>
+        private void TrackTrafficAndSsid(AnalyzedAccessPoint ap)
+        {
+            long delta = TrafficDelta(_behaviorTrafficBaseline, ap.Bssid, ap.TrafficBytes);
+            if (delta > 0) _behavior?.RecordTraffic(ap.Bssid, ap.Vendor ?? "", delta);
+            if (ap.Ssid != "<piilotettu>") _ssidTracker.Track(ap.Bssid, ap.Ssid);
+        }
+
+        /// <summary>Liikenne edellisen kutsun jälkeen. Laskurin nollaus käsitellään uutena alkuna.</summary>
+        internal static long TrafficDelta(ConcurrentDictionary<string, long> baseline, string key, long total)
+        {
+            baseline.TryGetValue(key, out long prev);
+            baseline[key] = total;
+            return total >= prev ? total - prev : total;
         }
 
         public void RunPeriodicSideEffects(List<AnalyzedAccessPoint> snap)
         {
+            foreach (var ap in snap) TrackTrafficAndSsid(ap);
+
             _channels.UpdateHourlyInterference(snap);
             CheckRoamSuggestion(snap);
 
@@ -946,6 +1562,7 @@ namespace WifiAnalyzerPro
             if ((DateTime.Now - _lastPcapCleanupAt).TotalHours >= 1)
             {
                 _lastPcapCleanupAt = DateTime.Now;
+                try { _db?.PruneIncidents(90); } catch (Exception ex) { AppLogger.Log($"[DB] {ex.Message}"); }
                 if (_cfg.EnableAutoCapture)
                     PcapRecorder.CleanupDirectory(
                         _cfg.CaptureDirectory,
@@ -965,6 +1582,7 @@ namespace WifiAnalyzerPro
                     _alertDispatcher?.SendAsync("PMKID-keräily",
                         ea.ClientMac, ea.Detail, 2);
                     AppLogger.Log($"[EAPOL] {ea.Detail}");
+                    _correlator.AddIndicator(ea.ClientMac, ThreatIndicator.EapolAttack, _oui.Lookup(ea.ClientMac));
                 }
                 var anomalies = _behavior?.RunChecks() ?? new System.Collections.Generic.List<AnomalyAlert>();
                 foreach (var a in anomalies)
@@ -974,7 +1592,27 @@ namespace WifiAnalyzerPro
                         $"{a.Detail} (Score: {a.Score}/100)",
                         a.Score >= 90 ? 3 : a.Score >= 60 ? 2 : 1);
                     AnomalyDetected?.Invoke(a);
+
+                    // Syötä BehaviorProfiler-anomaliat ThreatCorrelator:lle
+                    ThreatIndicator? ind = a.Rule switch {
+                        "ARP_SWEEP"     => ThreatIndicator.ArpSweep,
+                        "DNS_EXPLOSION" => ThreatIndicator.DnsExplosion,
+                        "NIGHT_ACTIVITY"=> ThreatIndicator.NightActivity,
+                        "TRAFFIC_SPIKE" => ThreatIndicator.TrafficSpike,
+                        "DATA_EXFIL"    => ThreatIndicator.DataExfil,
+                        _               => (ThreatIndicator?)null
+                    };
+                    if (ind.HasValue)
+                        _correlator.AddIndicator(a.MacAddress, ind.Value,
+                            _oui.Lookup(a.MacAddress));
                 }
+
+                // ARP-välimuistin pollaus + siivous
+                _arpPoison.PollArpCache();
+                _beaconing.Prune();
+                _dnsTunnel.Prune();
+                _correlator.Prune();
+                _detectorManager.PruneAll();
             }
         }
 
@@ -1041,6 +1679,29 @@ namespace WifiAnalyzerPro
                 catch (Exception ex) { AppLogger.Log($"[Compliance] Automaattinen: {ex.Message}"); }
             });
         }
+
+        // ── SSID-muutoshistoria — delegoitu SsidChangeTracker:lle ─
+
+        /// <summary>
+        /// Palauttaa viimeisimmät SSID-muutoshälytykset SsidChangeTracker:sta.
+        /// Yhteensopivuusmetodi — kutsutaan dashboard-dataa rakennettaessa.
+        /// </summary>
+        public List<SsidChangeAlert> GetSsidChangeAlerts()
+        {
+            return _ssidTracker.GetSuspicious()
+                .Select(s => new SsidChangeAlert
+                {
+                    Bssid         = s.Bssid,
+                    ChangesPerMin = s.ChangesPerMin,
+                    SeenSsids     = _ssidTracker.GetHistory(s.Bssid)
+                                       .Select(e => e.NewSsid).Distinct().ToList(),
+                    Detail        = $"BSSID {s.Bssid}: {s.ChangesPerMin} vaihtoa/min " +
+                                    $"(nykyinen SSID: '{s.CurrentSsid}')"
+                }).ToList();
+        }
+
+        public List<SsidChangeEvent> GetSsidHistory(string bssid)
+            => _ssidTracker.GetHistory(bssid);
 
         private void CheckRoamSuggestion(List<AnalyzedAccessPoint> snap)
         {
@@ -1223,19 +1884,39 @@ namespace WifiAnalyzerPro
                 ThreatIntelHits   = GetRecentThreatIntelHits(),
                 MeshGroups        = _mesh.GetMeshGroups(),
                 RecentRoaming     = _mesh.GetRecentRoaming(15),
-                CaptivePortals    = _hiddenNodeTracker.GetCaptivePortals(),
+                CaptivePortals      = _hiddenNodeTracker.GetCaptivePortals()
+                    .Select(p => new CaptivePortalInfo { Bssid = p.Bssid, DominantTarget = p.DominantTarget, Pct = p.Pct }).ToList(),
+                SsidChangeAlerts    = GetSsidChangeAlerts(),
+                CorrelatedThreats   = new System.Collections.Generic.List<CorrelatedThreatAlert>(_correlatedAlerts.TailOf(20)),
+                ArpPoisoningAlerts  = new System.Collections.Generic.List<ArpPoisoningAlert>(_arpAlerts.TailOf(20)),
+                JA3Results          = new System.Collections.Generic.List<JA3Result>(_ja3Results.TailOf(20)),
+                JA4Results          = new System.Collections.Generic.List<JA4Result>(_ja4Results.TailOf(20)),
+                DnsTunnelAlerts     = new System.Collections.Generic.List<DnsTunnelAlert>(_dnsTunnelAlerts.TailOf(20)),
+                RogueDhcpAlerts     = new System.Collections.Generic.List<RogueDhcpAlert>(_rogueDhcpAlerts.TailOf(10)),
+                SensorCoverages     = _sensorMgr?.GetCoverage(),
+                Coverage            = _sensorMgr?.GetAggregatedCoverage(),
+                Detectors           = _detectorManager.GetStatus(),
+                RecentIncidents    = GetRecentIncidents(20),
+                BaselineDevices    = GetBaselineDevices(),
+                PortScanResults    = _portScanner?.GetAllCached(),
+                TotalDevices       = _db?.DeviceCount() ?? 0,
+                OpenIncidents      = _db?.OpenIncidentCount() ?? 0,
             };
         }
 
-        /// <summary>Listaa viimeisimmät PCAP-tiedostot tallennushakemistosta.</summary>
-        // TI-löydösten ring-queue dashboardille (max 50 viimeisintä)
-        private readonly System.Collections.Concurrent.ConcurrentQueue<(string Domain, string Level, string Source, DateTime Time)>
-            _tiHits = new();
-
-        private List<(string Domain, string Level, string Source, DateTime Time)> GetRecentThreatIntelHits()
+        // Yhteensopiva korvike TakeLast:lle (.NET Framework + .NET 6+)
+        private static System.Collections.Generic.List<T> TailOf<T>(T[] arr, int n)
         {
-            var arr = _tiHits.ToArray();
-            return arr.Skip(Math.Max(0, arr.Length - 20)).ToList();
+            int skip = Math.Max(0, arr.Length - n);
+            var result = new System.Collections.Generic.List<T>(Math.Min(n, arr.Length));
+            for (int i = skip; i < arr.Length; i++) result.Add(arr[i]);
+            return result;
+        }
+
+     
+        private List<ThreatIntelResult> GetRecentThreatIntelHits()
+        {
+            return new List<ThreatIntelResult>(_tiHits.TailOf(20));
         }
 
         private List<string> GetRecentPcapFiles(int max)
@@ -1424,7 +2105,15 @@ namespace WifiAnalyzerPro
         {
             if (Interlocked.Exchange(ref _disposeOnce, 1) != 0) return;
             Stop();
-            try { _cts.Dispose(); } catch { }
+            try { _cts.Dispose();             } catch { }
+            try { _sensorMgr?.Dispose();      } catch { }
+            try { _db?.Dispose();             } catch { }
+            try { _behavior?.Dispose();       } catch { }
+            try { _honeypot?.Dispose();       } catch { }
+            try { _routerContainment?.Dispose(); } catch { }
+            try { _threatIntel?.Dispose();    } catch { }
+            try { _portScanner = null;        } catch { }
+            AppLogger.Log("[Engine] Disposed");
         }
     }
 }

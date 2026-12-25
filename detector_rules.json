@@ -1,0 +1,43 @@
+[
+  {
+    "Name": "TorTraffic",
+    "Description": "Tor-verkon DNS-kyselyt",
+    "Enabled": true,
+    "Match": "dns",
+    "Pattern": "\\.onion$|torproject\\.org",
+    "Domains": null,
+    "Threshold": 1,
+    "WindowSec": 60,
+    "Severity": 2,
+    "Indicator": "ThreatIntelHit"
+  },
+  {
+    "Name": "CryptoMiningPools",
+    "Description": "Tunnetut kryptolouhinta-poolit",
+    "Enabled": true,
+    "Match": "dns",
+    "Pattern": null,
+    "Domains": [
+      "pool.minexmr.com",
+      "xmrpool.eu",
+      "nanopool.org",
+      "supportxmr.com"
+    ],
+    "Threshold": 3,
+    "WindowSec": 300,
+    "Severity": 3,
+    "Indicator": "Beaconing"
+  },
+  {
+    "Name": "SuspiciousTld",
+    "Description": "Riskialttiit yl\u00E4tason verkkotunnukset",
+    "Enabled": true,
+    "Match": "dns",
+    "Pattern": "\\.(tk|ml|ga|cf|gq)$",
+    "Domains": null,
+    "Threshold": 5,
+    "WindowSec": 120,
+    "Severity": 1,
+    "Indicator": null
+  }
+]

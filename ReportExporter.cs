@@ -25,6 +25,16 @@ namespace WifiAnalyzerPro
 
         // ── Päämetodi: tallenna kaikki raportit ───────────────────
 
+        /// <summary>Kirjoittaa wifi_report.js annettuun polkuun ilman täyttä vientiä.</summary>
+        public void WriteJs(string jsPath)
+        {
+            try { WriteFileSafe(jsPath, GetDashboardJs()); }
+            catch (Exception ex) { AppLogger.Log($"[Export] WriteJs: {ex.Message}"); }
+        }
+
+        /// <summary>Palauttaa dashboard JS:n merkkijonona — käytetään muistipalveluun.</summary>
+        public static string GetDashboardJsPublic() => GetDashboardJs();
+
         public string ExportAll(
             List<AnalyzedAccessPoint> aps,
             List<AlertEntry>          alerts,
@@ -82,6 +92,7 @@ namespace WifiAnalyzerPro
                               "CoChannel,Adjacent,Jitter,Stability,TrafficKB,Score,Vendor,MeshNote,ChUtil%");
                 foreach (var ap in aps)
                     sb.AppendLine(string.Format(
+                        System.Globalization.CultureInfo.InvariantCulture,
                         "{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10:F1},{11},{12},{13:F1},{14},{15},{16}",
                         now.ToString("yyyy-MM-dd HH:mm:ss"),
                         ap.Bssid, CsvHelper.Escape(ap.Ssid), ap.Rssi, ap.Grade,
@@ -165,11 +176,64 @@ namespace WifiAnalyzerPro
             sb.AppendLine("    <input id='filter' class='filter-box' placeholder='Suodata SSID...' />");
             sb.AppendLine("    <span id='conn-dot' class='conn-dot offline'></span>");
             sb.AppendLine("    <span id='conn-label' class='muted small'>Yhdist&auml;&auml;...</span>");
+            sb.AppendLine("    <button id='theme-btn' onclick='toggleTheme()'>☀ Vaalea</button>");
+            sb.AppendLine("    <button id='settings-btn' onclick='openSettings()'>⚙ Asetukset</button>");
             sb.AppendLine("    <a href='/api/data' target='_blank' class='link-btn'>JSON</a>");
             sb.AppendLine("    <a href='wifi_data.csv' target='_blank' class='link-btn'>CSV</a>");
             sb.AppendLine("    <a href='/metrics' target='_blank' class='link-btn'>Metrics</a>");
+            sb.AppendLine("    <button id='pcap-btn' onclick='startPcap()' class='link-btn' style='cursor:pointer;border:none;background:none;font:inherit'>&#128249; PCAP</button>");
             sb.AppendLine("  </div>");
             sb.AppendLine("</header>");
+            // Modal overlay (graafien detaljinäkymä)
+            sb.AppendLine("<div id='modal-overlay' onclick='if(event.target===this)closeModal()'>");
+            sb.AppendLine("  <div id='modal-box'>");
+            sb.AppendLine("    <button id='modal-close' onclick='closeModal()'>✕</button>");
+            sb.AppendLine("    <div id='modal-title'></div>");
+            sb.AppendLine("    <div id='modal-body'></div>");
+            sb.AppendLine("  </div>");
+            sb.AppendLine("</div>");
+            // Konfiguraatiopaneeli
+            sb.AppendLine("<div id='cfg-overlay' onclick='if(event.target===this)closeSettings()'>");
+            sb.AppendLine("  <div id='cfg-box'>");
+            sb.AppendLine("    <button class='cfg-close' onclick='closeSettings()'>✕</button>");
+            sb.AppendLine("    <h2 style='margin-bottom:16px'>⚙ Asetukset</h2>");
+            sb.AppendLine("    <div id='cfg-status' class='cfg-status'></div>");
+            sb.AppendLine("    <div class='cfg-grid'>");
+            // Skannaus
+            sb.AppendLine("      <div class='cfg-section'><div class='cfg-section-title'>Skannaus</div>");
+            sb.AppendLine("        <label>Skannausväli (s)<input type='number' id='c_scanInterval' min='5' max='120'/></label>");
+            sb.AppendLine("        <label>RSSI-hälytysraja (dBm)<input type='number' id='c_rssiThreshold' min='-100' max='-40'/></label>");
+            sb.AppendLine("        <label>Hystereesi-nollaus (dBm)<input type='number' id='c_rssiClear' min='-95' max='-35'/></label>");
+            sb.AppendLine("        <label>Hälytys-cooldown (s)<input type='number' id='c_alertCooldown' min='0' max='3600'/></label>");
+            sb.AppendLine("      </div>");
+            // Webhookit
+            sb.AppendLine("      <div class='cfg-section'><div class='cfg-section-title'>Webhookit</div>");
+            sb.AppendLine("        <label>Discord URL<input type='url' id='c_discord' placeholder='https://discord.com/api/webhooks/...'/></label>");
+            sb.AppendLine("        <label>Slack URL<input type='url' id='c_slack' placeholder='https://hooks.slack.com/...'/></label>");
+            sb.AppendLine("        <label>SMTP-palvelin<input type='text' id='c_smtpHost' placeholder='smtp.gmail.com'/></label>");
+            sb.AppendLine("        <label>SMTP-portti<input type='number' id='c_smtpPort' min='25' max='65535'/></label>");
+            sb.AppendLine("        <label>SMTP vastaanottaja<input type='email' id='c_smtpTo' placeholder='admin@esimerkki.fi'/></label>");
+            sb.AppendLine("      </div>");
+            // Threat Intelligence
+            sb.AppendLine("      <div class='cfg-section'><div class='cfg-section-title'>Uhkatiedustelu</div>");
+            sb.AppendLine("        <label class='cfg-toggle'><input type='checkbox' id='c_enableTI'/>Uhkatiedustelu käytössä</label>");
+            sb.AppendLine("        <label>OTX API-avain<input type='password' id='c_otx' placeholder='(ei muuteta jos tyhjä)'/></label>");
+            sb.AppendLine("        <label>AbuseIPDB API-avain<input type='password' id='c_abuse' placeholder='(ei muuteta jos tyhjä)'/></label>");
+            sb.AppendLine("      </div>");
+            // PCAP
+            sb.AppendLine("      <div class='cfg-section'><div class='cfg-section-title'>PCAP-forensiikka</div>");
+            sb.AppendLine("        <label class='cfg-toggle'><input type='checkbox' id='c_autoCapture'/>Automaattinen PCAP</label>");
+            sb.AppendLine("        <label>Säilytysaika (vrk)<input type='number' id='c_captureRetention' min='1' max='365'/></label>");
+            sb.AppendLine("        <label>Maks. hakemistokoko (Mt)<input type='number' id='c_captureMaxSize' min='0' max='10000'/></label>");
+            sb.AppendLine("      </div>");
+            sb.AppendLine("    </div>");
+            sb.AppendLine("    <div style='margin-top:16px;text-align:right'>");
+            sb.AppendLine("      <button class='cfg-cancel' onclick='closeSettings()'>Peruuta</button>");
+            sb.AppendLine("      <button class='cfg-save' onclick='saveSettings()'>💾 Tallenna</button>");
+            sb.AppendLine("    </div>");
+            sb.AppendLine("  </div>");
+            sb.AppendLine("</div>");
+            sb.AppendLine("</div>");
 
             // Stat-kortit
             sb.AppendLine("<section class='stats'>");
@@ -179,6 +243,24 @@ namespace WifiAnalyzerPro
             sb.AppendLine("  <div class='stat'><div class='stat-n warn' id='s-alerts'>0</div><div class='stat-l'>H&auml;lytykset</div></div>");
             sb.AppendLine("  <div class='stat'><div class='stat-n' id='s-ping'>&mdash;</div><div class='stat-l'>Ping ms</div></div>");
             sb.AppendLine("  <div class='stat'><div class='stat-n accent' id='s-dl'>&mdash;</div><div class='stat-l'>DL KB/s</div></div>");
+            sb.AppendLine("</section>");
+
+            // ── Laiterekisteri-paneeli ────────────────────────────────────
+            sb.AppendLine("<section id='devices-section'>");
+            sb.AppendLine("  <div class='card' id='devices-card'>");
+            sb.AppendLine("    <h2>📋 Laiterekisteri</h2>");
+            sb.AppendLine("    <div id='devices-table-wrap'></div>");
+            sb.AppendLine("  </div>");
+            sb.AppendLine("</section>");
+
+            // ── Coverage / Visibility -paneeli ───────────────────────────
+            sb.AppendLine("<section class='coverage-section'>");
+            sb.AppendLine("  <div class='card' id='coverage-card'>");
+            sb.AppendLine("    <h2>📡 Sensorikattavuus</h2>");
+            sb.AppendLine("    <div id='coverage-sensors' class='coverage-sensors'></div>");
+            sb.AppendLine("    <div id='coverage-matrix' class='coverage-matrix'></div>");
+            sb.AppendLine("    <div id='coverage-blindspots' class='coverage-blindspots'></div>");
+            sb.AppendLine("  </div>");
             sb.AppendLine("</section>");
 
             // Kaaviot
@@ -266,7 +348,7 @@ namespace WifiAnalyzerPro
 
             // DPI — liikennehavainnot
             sb.AppendLine("  <div class='card sec-card' id='dpi-card'>");
-            sb.AppendLine("    <h2>Liikennehavainnot <span class='muted small'>(avoimet verkot)</span></h2>");
+            sb.AppendLine("    <h2>Liikennehavainnot <span class='muted small'>(oma liikenne ja avoimet verkot)</span></h2>");
             sb.AppendLine("    <div id='dpi-list' class='sec-list'></div>");
             sb.AppendLine("    <div class='muted small' style='margin-top:8px'>DNS-kyselyt &amp; TLS SNI</div>");
             sb.AppendLine("  </div>");
@@ -276,7 +358,7 @@ namespace WifiAnalyzerPro
             sb.AppendLine("    <h2><span id='pcap-dot' class='pcap-dot-off'></span>PCAP-nauhoitukset <span id='pcap-active-badge' class='sec-badge error'></span></h2>");
             sb.AppendLine("    <div id='pcap-active-row' class='pcap-active-row hidden'><span class='pcap-rec-label'>&#9679; NAUHOITTAA</span></div>");
             sb.AppendLine("    <div id='pcap-list' class='sec-list'></div>");
-            sb.AppendLine("    <div class='muted small' style='margin-top:6px'>Wireshark &mdash; linkkityyppi 127 (802.11+radiotap)</div>");
+            sb.AppendLine("    <div class='muted small' style='margin-top:6px'>Wireshark &mdash; avaa .pcap-tiedosto</div>");
             sb.AppendLine("  </div>");
 
             // Reititinblokkaukset
@@ -305,6 +387,12 @@ namespace WifiAnalyzerPro
             sb.AppendLine("    <h2>Uhkatiedustelu <span id='ti-badge' class='sec-badge'></span></h2>");
             sb.AppendLine("    <div id='ti-status' class='muted small' style='margin-bottom:5px'></div>");
             sb.AppendLine("    <div id='ti-list' class='sec-list'></div>");
+            sb.AppendLine("  </div>");
+
+            sb.AppendLine("  <div class='card sec-card card-clickable' id='ssid-card' onclick='openModal(\"SSID-vaihtohistoria\",document.getElementById(\"ssid-change-list\").innerHTML)'>");
+            sb.AppendLine("    <h2>SSID-vaihtohistoria <span id='ssid-badge' class='sec-badge error'></span></h2>");
+            sb.AppendLine("    <div class='muted small' style='margin-bottom:5px'>Evil Twin -vahvistus: sama MAC useilla nimillä</div>");
+            sb.AppendLine("    <div id='ssid-change-list' class='sec-list'></div>");
             sb.AppendLine("  </div>");
 
             sb.AppendLine("</section>");
@@ -497,6 +585,127 @@ tbody tr.evil-twin-row td:first-child{border-left:3px solid var(--error)}
 /* ── Honeypot ──────────────────────────────────────────────── */
 .honeypot-row{border-left:3px solid #8b5cf6}
 .honeypot-row .sec-lbl{color:#8b5cf6}
+/* ── SSID-muutoshistoria ───────────────────────────────────── */
+.ssid-change-row{border-left:3px solid var(--error)}
+.ssid-change-row .sec-lbl{color:var(--error)}
+/* ── Vaalea teema ──────────────────────────────────────────── */
+body.light{
+  --bg:#f0f4f8;--card:#ffffff;--border:#d1d9e6;
+  --text:#1a202c;--muted:#718096;--muted2:#e2e8f0;
+  --accent:#2563eb;--success:#059669;--warn:#d97706;--error:#dc2626;
+}
+body.light .attack-bar{background:#fee2e2}
+body.light .card{box-shadow:0 1px 4px rgba(0,0,0,.08)}
+/* ── Teema-toggle ──────────────────────────────────────────── */
+#theme-btn,#settings-btn{background:var(--muted2);border:1px solid var(--border);color:var(--text);
+  border-radius:8px;padding:4px 10px;font-size:.8em;cursor:pointer;transition:all .15s}
+#theme-btn:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
+/* ── Modal (graafien detaljinäkymä) ───────────────────────── */
+#modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);
+  z-index:1000;align-items:center;justify-content:center}
+#modal-overlay.open{display:flex}
+#modal-box{background:var(--card);border:1px solid var(--border);border-radius:14px;
+  padding:24px;max-width:90vw;width:680px;max-height:85vh;overflow-y:auto;position:relative}
+#modal-close{position:absolute;top:12px;right:16px;background:none;border:none;
+  color:var(--muted);font-size:1.4em;cursor:pointer;line-height:1}
+#modal-close:hover{color:var(--text)}
+#modal-title{font-weight:700;font-size:1.1em;margin-bottom:16px;padding-right:24px}
+#modal-body{font-size:.9em;line-height:1.6}
+#modal-body table{width:100%;border-collapse:collapse;margin:8px 0}
+#modal-body td,#modal-body th{padding:6px 10px;border-bottom:1px solid var(--border);text-align:left}
+#modal-body th{color:var(--muted);font-weight:600;font-size:.85em}
+#modal-body code{background:var(--muted2);padding:1px 5px;border-radius:3px;font-family:monospace}
+.card-clickable{cursor:pointer;transition:box-shadow .15s}
+.card-clickable:hover{box-shadow:0 0 0 2px var(--accent)}
+/* ── Coverage/Visibility -paneeli ─────────────────────────── */
+.coverage-section{margin-bottom:12px}
+/* ── Laiterekisteri ────────────────────────────────────────── */
+#devices-section{margin-bottom:12px}
+#devices-table-wrap{overflow-x:auto}
+.dev-table{width:100%;border-collapse:collapse;font-size:.82em}
+.dev-table th{background:var(--muted2);padding:6px 10px;text-align:left;
+  font-weight:600;white-space:nowrap;border-bottom:1px solid var(--border)}
+.dev-table td{padding:5px 10px;border-bottom:1px solid var(--border2);
+  vertical-align:middle}
+.dev-table tr:hover td{background:var(--muted2)}
+.dev-table .trusted{color:#34d399}
+.dev-table .untrusted{color:#f87171}
+.dev-btn{padding:3px 10px;border-radius:4px;border:none;cursor:pointer;
+  font-size:.78em;font-weight:600;margin:0 2px}
+.dev-btn.scan{background:#1d4ed8;color:#fff}
+.dev-btn.scan:hover{background:#2563eb}
+.dev-btn.trust{background:#065f46;color:#34d399}
+.dev-btn.trust:hover{background:#047857}
+.dev-btn.untrust{background:#7f1d1d;color:#f87171}
+.ports{color:#94a3b8;font-size:.78em}
+.coverage-sensors{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.sensor-chip{display:flex;align-items:center;gap:8px;padding:8px 14px;
+  border-radius:20px;font-size:.82em;font-weight:600;border:1px solid var(--border)}
+.sensor-chip.active{background:#064e3b;color:#34d399;border-color:#065f46}
+.sensor-chip.inactive{background:var(--muted2);color:var(--muted);opacity:.6}
+.sensor-chip .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.coverage-matrix{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-bottom:10px}
+.cov-item{display:flex;align-items:center;gap:6px;font-size:.8em;padding:4px 8px;
+  border-radius:6px;background:var(--bg)}
+.cov-item.ok{color:#34d399}.cov-item.partial{color:#fbbf24}.cov-item.missing{color:#6b7280}
+.cov-item .cov-icon{font-size:1em;width:16px;text-align:center}
+.coverage-blindspots{background:#450a0a22;border-left:3px solid #f87171;
+  padding:8px 12px;border-radius:0 6px 6px 0;font-size:.82em;color:#f87171;
+  display:none}
+.coverage-blindspots.visible{display:block}
+/* ── Konfiguraatiopaneeli ────────────────────────────────── */
+#cfg-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);
+  z-index:1000;align-items:center;justify-content:center}
+#cfg-overlay.open{display:flex}
+#cfg-box{background:var(--card);border:1px solid var(--border);border-radius:14px;
+  padding:24px;width:min(820px,95vw);max-height:90vh;overflow-y:auto;
+  position:relative}
+.cfg-close{position:absolute;top:12px;right:14px;background:none;border:none;
+  color:var(--muted);font-size:1.3em;cursor:pointer;padding:4px 8px}
+.cfg-close:hover{color:var(--text)}
+.cfg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:10px}
+.cfg-section{background:var(--bg);border-radius:10px;padding:14px 16px}
+.cfg-section-title{font-weight:700;font-size:.9em;color:var(--accent);
+  margin-bottom:10px;text-transform:uppercase;letter-spacing:.05em}
+.cfg-section label{display:flex;flex-direction:column;font-size:.85em;
+  color:var(--muted);gap:4px;margin-bottom:8px}
+.cfg-section input[type=text],.cfg-section input[type=url],
+.cfg-section input[type=email],.cfg-section input[type=password],
+.cfg-section input[type=number]{background:var(--card);border:1px solid var(--border);
+  border-radius:6px;padding:6px 10px;color:var(--text);font-size:.9em;width:100%}
+.cfg-section input:focus{outline:none;border-color:var(--accent)}
+.cfg-toggle{flex-direction:row!important;align-items:center;gap:8px;
+  color:var(--text)!important;font-size:.9em!important;cursor:pointer}
+.cfg-toggle input{width:auto}
+.cfg-status{font-size:.85em;padding:8px 12px;border-radius:6px;margin-bottom:8px;display:none}
+.cfg-status.ok{background:#064e3b;color:#34d399;display:block}
+.cfg-status.warn{background:#451a03;color:#fbbf24;display:block}
+.cfg-status.err{background:#450a0a;color:#f87171;display:block}
+.cfg-save{background:var(--accent);color:#fff;border:none;border-radius:6px;
+  padding:8px 20px;cursor:pointer;font-size:.9em;margin-left:8px}
+.cfg-save:hover{opacity:.9}
+.cfg-cancel{background:var(--muted2);color:var(--text);border:1px solid var(--border);
+  border-radius:6px;padding:8px 16px;cursor:pointer;font-size:.9em}
+/* ── Mobiiliresponsiivisuus ────────────────────────────────── */
+@media(max-width:768px){
+  body{padding:10px 12px}
+  header{flex-direction:column;align-items:flex-start;gap:8px;padding:10px 14px}
+  .header-right{width:100%;justify-content:space-between}
+  .filter-box{width:100%}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .grids{grid-template-columns:1fr!important}
+  .cards{grid-template-columns:1fr!important}
+  .sec-cards{grid-template-columns:1fr!important}
+  .card{padding:12px 14px}
+  #ap-table th:nth-child(n+5),
+  #ap-table td:nth-child(n+5){display:none}
+  #modal-box{width:95vw;padding:16px}
+}
+@media(max-width:480px){
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .stat-n{font-size:1.4em}
+  h2{font-size:.95em}
+}
 ");
             return sb.ToString();
         }
@@ -517,7 +726,13 @@ tbody tr.evil-twin-row td:first-child{border-left:3px solid var(--error)}
 (function(){
 'use strict';
 var ge=function(id){return document.getElementById(id);};
-var enc=function(s){return(s||'').replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c];});};
+// Ilman verkkoyhteyttä Chart.js ei lataudu CDN:stä. Muu näkymä toimii silti.
+if(typeof Chart==='undefined'){
+  window.Chart=function(el,cfg){this.data=(cfg&&cfg.data)||{labels:[],datasets:[{}]};this.options=(cfg&&cfg.options)||{};};
+  window.Chart.prototype.update=function(){};window.Chart.prototype.destroy=function(){};
+  window.Chart.defaults={font:{}};
+}
+var enc=function(s){return String(s===undefined||s===null?'':s).replace(/[&<>""']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','""':'&quot;','\'':'&#39;'}[c];});};
 
 var state=JSON.parse(ge('__initial').textContent);
 var alerts=JSON.parse(ge('__alerts').textContent);
@@ -925,6 +1140,7 @@ function updateForensicPanels(d){
   renderEapolPanel(d.EapolSummary||[], d.EapolStatus||'');
   renderHoneypotPanel(d.HoneypotEvents||[]);
   renderTiPanel(d.ThreatIntelStatus||'', d.ThreatIntelHits||[]);
+  renderSsidChangePanel(d.SsidChangeAlerts||[]);
 }
 
 // ── PCAP: vilkkuva piste + tiedostolista ──────────────────────
@@ -1011,28 +1227,289 @@ function renderHoneypotPanel(events){
 
 function renderTiPanel(status, hits){
   var badge=ge('ti-badge'); var list=ge('ti-list'); var st=ge('ti-status');
-  if(st)st.textContent=status||'';
-  var threats=hits.filter(function(h){return h.Item2!=='Clean';});
-  if(badge){
-    badge.textContent=threats.length||'';
-    badge.className='sec-badge '+(threats.length>0?'error':'');
-  }
+  if(st)st.textContent=status||'' ;
+  var threats=(hits||[]).filter(function(h){return h.Level!=='Clean';});
+  if(badge){ badge.textContent=threats.length||''; badge.className='sec-badge '+(threats.length>0?'error':''); }
   if(!list)return;
-  if(!threats.length){
-    list.innerHTML='<div class=""sec-row muted"">Ei uhkia havaittu</div>';
-    return;
-  }
-  list.innerHTML=threats.slice(0,12).map(function(h){
-    var cls=h.Item2==='Malicious'?'ti-malicious':'ti-suspicious';
-    var t=new Date(h.Item4).toLocaleTimeString('fi-FI');
-    return '<div class=""sec-row '+cls+'"">'+
-      '<span class=""sec-ts"">'+t+'</span>'+
-      '<span class=""sec-lbl"">'+enc(h.Item2)+'</span>'+
-      '<span class=""sec-detail"">'+enc(h.Item1)+
-      ' <span class=""muted"">via '+enc(h.Item3)+'</span></span></div>';
-  }).join('');
+  if(!threats.length){ list.innerHTML='<div class=""sec-row muted"">Ei uhkia havaittu</div>'; return; }
+  list.innerHTML=threats.slice(0,15).map(function(h){
+    var d=document.createElement('div');
+    d.className='sec-row '+(h.Level==='Malicious'?'ti-malicious':'ti-suspicious');
+    d.style.cssText='flex-direction:column;align-items:flex-start;gap:3px;padding:6px';
+    var t=new Date(h.Timestamp).toLocaleTimeString('fi-FI');
+    var x=[];
+    if(h.Country)    x.push('<b style=""color:#38bdf8"">'+enc(h.Country)+'</b>');
+    if(h.Org)        x.push('<span style=""opacity:.8;font-size:.8em"">'+enc(h.Org)+'</span>');
+    if(h.BgpPrefix)  x.push('<span style=""opacity:.7;font-size:.8em"">BGP:'+enc(h.BgpPrefix)+'</span>');
+    if(h.IsVpn)      x.push('<span style=""background:#7c3aed;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">VPN</span>');
+    if(h.IsTor)      x.push('<span style=""background:#b91c1c;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">TOR</span>');
+    if(h.IsHosting)  x.push('<span style=""background:#0369a1;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">Hosting</span>');
+    if(h.VtMalicious>0) x.push('<span style=""background:#b45309;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">VT '+h.VtMalicious+'/'+h.VtTotal+'</span>');
+    if(h.PulseCount>0)  x.push('<span style=""background:#0f766e;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">OTX '+h.PulseCount+'</span>');
+    if(h.AbuseScore>0)  x.push('<span style=""background:#be123c;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em"">Abuse '+h.AbuseScore+'%</span>');
+    var hops='' ;
+    if(h.Hops&&h.Hops.length){ hops='<div style=""font-size:.72em;color:#94a3b8;margin-top:2px"">'+h.Hops.map(function(hop){ var ms=hop.Ms<0?'*':(hop.Ms.toFixed(0)+'ms'); return hop.Ttl+'. '+enc(hop.Host||hop.Ip)+' '+ms; }).join(' &rarr; ')+'</div>'; }
+    d.innerHTML='<div>'+t+'  <b>'+enc(h.Level)+'</b>  '+enc(h.Domain||'')+'  <span style=""opacity:.6"">'+enc(h.Source||'')+'</span></div>'+
+      (x.length?'<div style=""display:flex;flex-wrap:wrap;gap:3px;margin-top:2px"">'+x.join('')+'</div>':'' )+hops;
+    return d.outerHTML;
+  }).join(''  );
 }
 
+/* ── Vaalea teema ──────────────────────────────────────────────── */
+(function(){
+  var saved=localStorage.getItem('wap-theme');
+  if(saved==='light'){document.body.classList.add('light');}
+  var btn=document.getElementById('theme-btn');
+  if(btn) btn.textContent=saved==='light'?'🌙 Tumma':'☀ Vaalea';
+})();
+function toggleTheme(){
+  var isLight=document.body.classList.toggle('light');
+  localStorage.setItem('wap-theme',isLight?'light':'dark');
+  var btn=document.getElementById('theme-btn');
+  if(btn) btn.textContent=isLight?'🌙 Tumma':'☀ Vaalea';
+}
+/* ── Modal ─────────────────────────────────────────────────────── */
+function openModal(title,bodyHtml){
+  var ov=document.getElementById('modal-overlay');
+  document.getElementById('modal-title').textContent=title;
+  document.getElementById('modal-body').innerHTML=bodyHtml;
+  if(ov){ov.classList.add('open');}
+  document.addEventListener('keydown',escModal);
+}
+function closeModal(){
+  var ov=document.getElementById('modal-overlay');
+  if(ov){ov.classList.remove('open');}
+  document.removeEventListener('keydown',escModal);
+}
+function escModal(e){if(e.key==='Escape'){closeModal();closeSettings();}}
+// ── Konfiguraatiopaneeli ─────────────────────────────────────
+function openSettings(){
+  fetch('/api/config').then(r=>r.json()).then(cfg=>{
+    sv('c_scanInterval',cfg.MinScanIntervalSeconds);
+    sv('c_rssiThreshold',cfg.RssiAlertThreshold);
+    sv('c_rssiClear',cfg.RssiAlertClearThreshold);
+    sv('c_alertCooldown',cfg.AlertCooldownSeconds);
+    sv('c_discord',cfg.DiscordWebhookUrl||'');
+    sv('c_slack',cfg.SlackWebhookUrl||'');
+    sv('c_smtpHost',cfg.SmtpHost||'');
+    sv('c_smtpPort',cfg.SmtpPort||587);
+    sv('c_smtpTo',cfg.SmtpTo||'');
+    var tiEl=ge('c_enableTI'); if(tiEl)tiEl.checked=!!cfg.EnableThreatIntel;
+    var acEl=ge('c_autoCapture'); if(acEl)acEl.checked=!!cfg.EnableAutoCapture;
+    sv('c_captureRetention',cfg.CaptureRetentionDays||30);
+    sv('c_captureMaxSize',cfg.CaptureMaxDirectorySizeMb||500);
+    var st=ge('cfg-status'); if(st)st.className='cfg-status';
+    var o=ge('cfg-overlay'); if(o)o.className='open';
+  }).catch(function(err){alert('Asetuksia ei voitu ladata: '+err);});
+}
+function closeSettings(){
+  var o=ge('cfg-overlay'); if(o)o.className='';
+}
+
+// ── Laiterekisteri ─────────────────────────────────────────
+function renderDevices(devices){
+  var wrap=ge('devices-table-wrap');
+  if(!wrap||!devices||!devices.length){
+    if(wrap) wrap.innerHTML='<p style=""opacity:.5"">Ei laitteita rekister\u00f6ity.</p>';
+    return;
+  }
+  var html='<table class=""dev-table""><thead><tr>'
+    +'<th>MAC</th><th>Valmistaja</th><th>SSID/Nimi</th><th>IP</th>'
+    +'<th>N\u00e4hty</th><th>Portit</th><th>Tila</th><th>Toiminnot</th>'
+    +'</tr></thead><tbody>';
+  devices.forEach(function(d){
+    var ports='';
+    if(d.OpenPorts){try{var p=JSON.parse(d.OpenPorts);ports=p.length?p.join(', '):'-';}catch(e){ports=d.OpenPorts;}}
+    var trusted=d.Trusted;
+    var lastSeen=d.LastSeen?d.LastSeen.substring(0,16).replace('T',' '):'';
+    var mac=enc(d.MacAddress||'');
+    var ip=enc(d.LastIp||'');
+    html+='<tr>'
+      +'<td style=""font-family:monospace"">'+mac+'</td>'
+      +'<td>'+enc(d.Vendor||'-')+'</td>'
+      +'<td>'+enc(d.Hostname||'-')+'</td>'
+      +'<td>'+ip+'</td>'
+      +'<td style=""white-space:nowrap"">'+enc(lastSeen)+'</td>'
+      +'<td class=""ports"">'+enc(ports)+'</td>'
+      +'<td>'+(trusted?'\u2713 Luotettu':'\u2717 Tuntematon')+'</td>'
+      +'<td style=""white-space:nowrap"">'
+      +'<button class=""dev-btn scan"" onclick=""scanDevice(\''+ip+'\',\''+mac+'\')"">&#128269; Skannaa</button>'
+      +(trusted
+        ?'<button class=""dev-btn untrust"" onclick=""trustDevice(\''+mac+'\',false)"">Poista</button>'
+        :'<button class=""dev-btn trust"" onclick=""trustDevice(\''+mac+'\',true)"">\u2713 Luota</button>')
+      +'</td></tr>';
+  });
+  html+='</tbody></table>';
+  wrap.innerHTML=html;
+}
+function scanDevice(ip,mac){
+  var useIp=ip;
+  if(!useIp){
+    useIp=prompt('Sy\u00f6t\u00e4 laitteen IP-osoite (esim. 192.168.1.10):','192.168.1.');
+    if(!useIp||!useIp.trim())return;
+    useIp=useIp.trim();
+  }
+  var btn=event.target;btn.textContent='...';btn.disabled=true;
+  fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ip:useIp,mac:mac})})
+  .then(function(r){return r.json();})
+  .then(function(){
+    btn.textContent='\u2713 '+useIp;
+    setTimeout(function(){btn.textContent='&#128269; Skannaa';btn.disabled=false;},4000);
+  })
+  .catch(function(){btn.textContent='\u2717';btn.disabled=false;});
+}
+function trustDevice(mac,trusted){
+  fetch('/api/trust',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({mac:mac,trusted:trusted?'true':'false'})})
+  .then(function(){fetch('/api/devices').then(function(r){return r.json();}).then(renderDevices);});
+}
+
+function startPcap(){
+  var btn=ge('pcap-btn');
+  if(btn){btn.textContent='&#9679; Nauhoittaa...';btn.style.background='#dc2626';btn.disabled=true;}
+  fetch('/api/pcap',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({reason:'Manual-'+new Date().toISOString().substring(11,19)})})
+  .then(function(r){return r.json();})
+  .then(function(d){
+    if(d.error){
+      alert('PCAP-virhe: '+d.error);
+      if(btn){btn.textContent='&#128249; PCAP';btn.style.background='';btn.disabled=false;}
+    } else {
+      setTimeout(function(){
+        if(btn){btn.textContent='&#128249; PCAP';btn.style.background='';btn.disabled=false;}
+      },10000);
+    }
+  })
+  .catch(function(e){
+    alert('Virhe: '+e);
+    if(btn){btn.textContent='&#128249; PCAP';btn.style.background='';btn.disabled=false;}
+  });
+}
+
+// ── Coverage / Visibility -paneeli ──────────────────────────
+function updateCoverage(d){
+  if(!d||!d.SensorCoverages) return;
+  var sensEl=ge('coverage-sensors');
+  var matEl=ge('coverage-matrix');
+  var blEl=ge('coverage-blindspots');
+  if(!sensEl||!matEl||!blEl) return;
+
+  // Sensor chips
+  sensEl.innerHTML='';
+  d.SensorCoverages.forEach(function(s){
+    var chip=document.createElement('div');
+    chip.className='sensor-chip '+(s.IsRunning?'active':'inactive');
+    chip.innerHTML='<span class=""dot""></span>'
+      +'<span>'+enc(s.Name)+'</span>'
+      +(s.IsRunning?'<span style=""opacity:.7;font-weight:400"">'+enc(s.Status)+'</span>':'');
+    chip.title=(s.InterfaceName||'')+'\nFed: '+(s.FedModules||[]).join(', ');
+    sensEl.appendChild(chip);
+  });
+
+  // Coverage matrix
+  var cov=d.Coverage;
+  if(!cov){ matEl.innerHTML=''; return; }
+  var items=[
+    {ok:cov.Has80211Management, label:'802.11 Management', icon:'📡'},
+    {ok:cov.HasDns,             label:'DNS-kyselyt',       icon:'🔍'},
+    {ok:cov.HasTls,             label:'TLS/SNI',           icon:'🔒'},
+    {ok:cov.HasArp,             label:'ARP',               icon:'🔗'},
+    {ok:cov.HasDhcp,            label:'DHCP',              icon:'📋'},
+    {ok:cov.HasEapol,           label:'EAPOL/802.1X',      icon:'🔑'},
+    {ok:cov.HasProcessContext,  label:'Prosessikonteksti',  icon:'⚙'},
+    {ok:cov.HasEncrypted,       label:'Salattu liikenne',  icon:'🛡'},
+  ];
+  matEl.innerHTML=items.map(function(it){
+    return '<div class=""cov-item '+(it.ok?'ok':'missing')+'"">'
+      +'<span class=""cov-icon"">'+it.icon+'</span>'
+      +'<span>'+(it.ok?'✓':'✗')+' '+enc(it.label)+'</span></div>';
+  }).join('');
+
+  // Blind spots
+  var spots=cov.BlindSpots||[];
+  if(spots.length>0){
+    blEl.className='coverage-blindspots visible';
+    blEl.innerHTML='⚠ Katvealueet:<br>'
+      +spots.map(function(s){return '• '+enc(s);}).join('<br>');
+  } else {
+    blEl.className='coverage-blindspots';
+  }
+}
+
+function saveSettings(){
+  var payload={
+    MinScanIntervalSeconds:    gn('c_scanInterval'),
+    RssiAlertThreshold:        gn('c_rssiThreshold'),
+    RssiAlertClearThreshold:   gn('c_rssiClear'),
+    AlertCooldownSeconds:      gn('c_alertCooldown'),
+    DiscordWebhookUrl:         gs('c_discord'),
+    SlackWebhookUrl:           gs('c_slack'),
+    SmtpHost:                  gs('c_smtpHost'),
+    SmtpPort:                  gn('c_smtpPort'),
+    SmtpTo:                    gs('c_smtpTo'),
+    EnableThreatIntel:         gc('c_enableTI'),
+    EnableAutoCapture:         gc('c_autoCapture'),
+    CaptureRetentionDays:      gn('c_captureRetention'),
+    CaptureMaxDirectorySizeMb: gn('c_captureMaxSize'),
+  };
+  var otx=gs('c_otx'); if(otx&&otx!='***')payload.OtxApiKey=otx;
+  var abuse=gs('c_abuse'); if(abuse&&abuse!='***')payload.AbuseIpDbApiKey=abuse;
+  fetch('/api/config',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(payload)
+  }).then(r=>r.json()).then(function(resp){
+    var st=ge('cfg-status');
+    if(resp.ok){
+      if(resp.warnings&&resp.warnings.length>0){
+        st.className='cfg-status warn';
+        st.textContent='Tallennettu varoituksilla: '+resp.warnings.join('; ');
+      } else {
+        st.className='cfg-status ok';
+        st.textContent='\u2713 Asetukset tallennettu ja otettu k\u00e4ytt\u00f6\u00f6n';
+      }
+    } else {
+      st.className='cfg-status err';
+      st.textContent='Virhe: '+(resp.error||'Tuntematon');
+    }
+  }).catch(function(err){
+    var st=ge('cfg-status');
+    if(st){st.className='cfg-status err';st.textContent='Pyynto ep\u00e4onnistui: '+err;}
+  });
+}
+function sv(id,val){var e=ge(id);if(e&&val!==undefined&&val!==null)e.value=val;}
+function gn(id){var e=ge(id);return e?Number(e.value)||null:null;}
+function gs(id){var e=ge(id);return e?e.value:'';}
+function gc(id){var e=ge(id);return e?e.checked:false;}
+function openApModal(ssid,bssid,rssi,grade,security,vendor,channel,phy,pmf,k11r,stationCount){
+  var html='<table><tr><th>Kenttä</th><th>Arvo</th></tr>'
+    +'<tr><td>BSSID</td><td><code>'+enc(bssid||'')+'</code></td></tr>'
+    +'<tr><td>SSID</td><td>'+enc(ssid||'')+'</td></tr>'
+    +'<tr><td>Signaali</td><td>'+rssi+' dBm — <b>'+enc(grade||'?')+'</b></td></tr>'
+    +'<tr><td>Salaus</td><td>'+enc(security||'')+'</td></tr>'
+    +'<tr><td>Valmistaja</td><td>'+enc(vendor||'')+'</td></tr>'
+    +'<tr><td>Kanava / PHY</td><td>'+enc(String(channel||''))+' / '+enc(phy||'')+'</td></tr>'
+    +'<tr><td>PMF</td><td>'+(pmf?'<span style=""color:var(--success)"">✓</span>':'<span style=""color:var(--error)"">✗</span>')+'</td></tr>'
+    +'<tr><td>802.11r</td><td>'+(k11r?'✓':'–')+'</td></tr>'
+    +(stationCount>0?'<tr><td>Laitteet</td><td>'+stationCount+'</td></tr>':'')
+    +'</table>';
+  openModal(enc(ssid||bssid||'AP'),html);
+}
+function renderSsidChangePanel(alerts){
+  var badge=ge('ssid-badge');var list=ge('ssid-change-list');
+  if(badge)badge.textContent=alerts.length||'';
+  if(!list)return;
+  if(!alerts.length){list.innerHTML='<div class=\""sec-row muted\"">Ei SSID-vaihtoja havaittu</div>';return;}
+  list.innerHTML=alerts.slice(0,10).map(function(a){
+    var t=new Date(a.Time).toLocaleTimeString('fi-FI');
+    var ssids=(a.SeenSsids||[]).map(function(s){return'<code>'+enc(s)+'</code>';}).join(', ');
+    return '<div class=\""sec-row ssid-change-row\"">'
+      +'<span class=\""sec-ts\"">'+t+'</span>'
+      +'<span class=\""sec-lbl\"">'+a.ChangesPerMin+'x/min</span>'
+      +'<span class=\""sec-detail\""><code>'+enc(a.Bssid||'')+'</code> \u2192 '+ssids+'</span>'
+      +'</div>';
+  }).join('');
+}
 /* ── Inkrementaalinen DPI-tapahtuma SSE:stä ─────────────────── */
 function injectDpiObservation(obs){
   // Lisää havainto client-side listaan (puskuri max 100 kpl)
@@ -1059,7 +1536,7 @@ function renderTrafficPanel(traffic){
   // Käytä myös client-side puskuria jos saatavilla
   var obs=traffic||window._dpiObs||[];
   if(!obs.length){
-    list.innerHTML='<div class=""sec-row muted"">Ei havaintoja &mdash; vain avoimet verkot</div>';return;
+    list.innerHTML='<div class=""sec-row muted"">Ei havaintoja</div>';return;
   }
   list.innerHTML=obs.slice(0,25).map(function(t){
     var ts=new Date(t.LastSeen).toLocaleTimeString('fi-FI');
@@ -1094,6 +1571,8 @@ function connect(){
         var d=JSON.parse(e.data);
         state=d;render(d);
         if(d.RecentAlerts){alerts=d.RecentAlerts;renderAlerts(d.RecentAlerts.slice().reverse());}
+        updateCoverage(d);
+        if(d.BaselineDevices) renderDevices(d.BaselineDevices);
         setConn('live');
       }catch(err){console.warn('SSE parse:',err);}
     };

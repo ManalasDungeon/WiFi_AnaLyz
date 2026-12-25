@@ -2,7 +2,8 @@
 
 **Real-time Wi-Fi analysis and security monitoring for Windows**
 
-![.NET](https://img.shields.io/badge/.NET-6%2B-512BD4?logo=dotnet)
+[![Build and test](https://github.com/ManalasDungeon/WiFi_AnaLyz/actions/workflows/build.yml/badge.svg)](https://github.com/ManalasDungeon/WiFi_AnaLyz/actions/workflows/build.yml)
+![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4?logo=windows)
 ![Npcap](https://img.shields.io/badge/Npcap-1.70%2B-00B4D8)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -95,7 +96,7 @@ WifiAnalyzerPro is a Windows console application that combines active WLAN scann
 | Component | Version |
 |---|---|
 | Windows | 10 build 1903+ or Windows 11 |
-| .NET SDK | 6.0+ |
+| .NET SDK | 10.0+ |
 | [Npcap](https://npcap.com) | 1.70+ |
 
 > **Windows 11 24H2+**: Settings → Privacy → Location → On
@@ -103,21 +104,23 @@ WifiAnalyzerPro is a Windows console application that combines active WLAN scann
 ### 1. Clone
 
 ```bash
-git clone https://github.com/your-username/WifiAnalyzerPro.git
-cd WifiAnalyzerPro
+git clone https://github.com/ManalasDungeon/WiFi_AnaLyz.git
+cd WiFi_AnaLyz
 ```
 
 ### 2. Build
 
 ```bash
-dotnet build -c Release
+dotnet build WiFi_AnaLyz.slnx -c Release
 ```
+
+Tests: `dotnet test Tests/WifiAnalyzerPro.Tests.csproj`
 
 ### 3. Run (as Administrator)
 
 ```bash
 # Packet capture requires elevated privileges
-dotnet run -c Release
+dotnet run --project WiFi_AnaLyz.csproj -c Release
 ```
 
 Or right-click the compiled `.exe` → **Run as administrator**.
@@ -165,6 +168,21 @@ The app creates `wifi_config.json` automatically on first run. Changes take effe
   "OPNsenseUrl": ""
 }
 ```
+
+### Keys and passwords
+
+Enter an API key or password as plain text. The app encrypts it with Windows DPAPI when it reads the file, and the value becomes `"dpapi:..."`. Only the same Windows user on the same machine can decrypt it.
+
+```bash
+# Encrypt a file without starting the app
+WiFi_AnaLyz.exe --protect-config path\to\wifi_config.json
+```
+
+When running as a Windows service, set `"SecretScope": 1` before adding keys. All users of the machine can then decrypt them. `wifi_config.json` is excluded from version control.
+
+### Monitor mode
+
+By default Windows only gives the app this computer's own traffic. Beacon, probe, deauth and EAPOL frames are visible only in monitor mode: set `"EnableMonitorMode": true`. It needs a supported adapter and Npcap's "raw 802.11" option, and the adapter's own Wi-Fi connection drops while it is active. The sensor coverage panel on the dashboard shows what the app can currently see.
 
 ### OUI Database (optional)
 
@@ -341,4 +359,4 @@ MIT — see [LICENSE](LICENSE)
 
 ---
 
-*~9,500 lines of C# · 30 files · .NET 6+ · SharpPcap · ManagedNativeWifi*
+*C# · .NET 10 · SharpPcap · ManagedNativeWifi · SQLite*

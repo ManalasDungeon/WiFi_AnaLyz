@@ -60,7 +60,11 @@ namespace WifiAnalyzerPro
                 Thread.Sleep(DebounceMs); // odota vielä että kirjoitus varmasti valmis
                 try
                 {
-                    var newCfg = WifiConfigLoader.Load(e.FullPath);
+                    if (!WifiConfigLoader.TryLoad(e.FullPath, out var newCfg, out var error))
+                    {
+                        AppLogger.Log($"[HotReload] Ohitettu, vanhat asetukset jäävät voimaan: {error}");
+                        return;
+                    }
                     var warnings = WifiConfigLoader.Validate(newCfg);
                     if (warnings.Count > 0)
                         foreach (var w in warnings)

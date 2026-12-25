@@ -5,6 +5,17 @@ using System.Text.Json;
 
 namespace WifiAnalyzerPro
 {
+    // ── Torjuntatila-enum ─────────────────────────────────────────────
+    public enum EnforcementMode
+    {
+        /// <summary>Vain lokitus. Ei automaattisia toimenpiteitä.</summary>
+        Observe   = 0,
+        /// <summary>Lokitus + webhook-ilmoitukset. Ei automaattista estoa.</summary>
+        Recommend = 1,
+        /// <summary>Lokitus + ilmoitukset + automaattinen MAC-esto.</summary>
+        Enforce   = 2,
+    }
+
     public class WifiConfig
     {
         // ── Skannaus ──────────────────────────────────────────────
@@ -108,12 +119,29 @@ namespace WifiAnalyzerPro
         public string OPNsenseKey         { get; set; } = "";
         public string OPNsenseSecret      { get; set; } = "";
         public string OPNsenseMacAlias    { get; set; } = "wifi_blacklist";
+        /// <summary>
+        /// Reitittimen varmenteen SHA-256-sormenjälki (heksana). Itse allekirjoitettu varmenne
+        /// hyväksytään vain, jos sormenjälki täsmää. Oikea arvo kirjataan lokiin, kun yhteys hylätään.
+        /// </summary>
+        public string RouterCertSha256    { get; set; } = "";
+        /// <summary>MAC-osoitteet, joita ei koskaan estetä automaattisesti.</summary>
+        public List<string> ProtectedMacs { get; set; } = new List<string>();
 
         // ── Ulkoinen uhkatiedustelu (Threat Intelligence) ────────
         /// <summary>AlienVault OTX API-avain. Tyhjä = pois käytöstä.</summary>
         public string OtxApiKey                    { get; set; } = "";
         /// <summary>AbuseIPDB API-avain. Tyhjä = pois käytöstä.</summary>
         public string AbuseIpDbApiKey              { get; set; } = "";
+        /// <summary>IPinfo.io API-avain. Vapaa taso: 50 000 kyselyä/kk. https://ipinfo.io/signup</summary>
+        public string IpInfoApiKey                 { get; set; } = "";
+        /// <summary>VirusTotal API-avain. Vapaa taso: 500/vrk. https://www.virustotal.com/gui/join-us</summary>
+        public string VirusTotalApiKey             { get; set; } = "";
+        /// <summary>Kuinka monta VirusTotal-positiivista ennen Malicious-tason merkitsemistä.</summary>
+        public int    VirusTotalThreshold          { get; set; } = 3;
+        /// <summary>Traceroute epäilyttäville IP-osoitteille. Vaatii Admin-oikeudet (ICMP).</summary>
+        public bool   EnableTraceroute             { get; set; } = false;
+        /// <summary>Tracerouten maksimihyppymäärä.</summary>
+        public int    TracerouteMaxHops            { get; set; } = 15;
         /// <summary>Uhkatiedustelun muisticachen TTL tunteina.</summary>
         public int    ThreatIntelCacheTtlHours     { get; set; } = 24;
         /// <summary>Maksimi API-kutsua tunnissa (free tier -rajoitukset).</summary>
@@ -151,6 +179,57 @@ namespace WifiAnalyzerPro
         /// <summary>Tunti (0–23) jolloin automaattinen compliance-raportti generoidaan.</summary>
         public int    ComplianceScheduleHour        { get; set; } = 8;
 
+
+        // ── Sensoritilat ──────────────────────────────────────────────
+        /// <summary>Aktivoi Radio/WIDS-sensori (PassiveChannelScanner, Npcap WLAN).</summary>
+        public bool   EnableRadioSensor          { get; set; } = true;
+        /// <summary>
+        /// Avaa WLAN-sovittimen monitor-tilassa. Vain silloin 802.11-hallintakehykset
+        /// (beacon, probe, deauth, EAPOL) näkyvät. Vaatii tukevan sovittimen ja Npcapin
+        /// "raw 802.11" -asetuksen. Sovittimen oma Wi-Fi-yhteys katkeaa.
+        /// </summary>
+        public bool   EnableMonitorMode          { get; set; } = false;
+        /// <summary>Aktivoi Host-sensori (Pktmon + ETW DNS, tämän koneen liikenne).</summary>
+        public bool   EnableHostSensor           { get; set; } = false;
+        /// <summary>Aktivoi Verkkosensori (Npcap Ethernet/SPAN).</summary>
+        public bool   EnableNetworkSensor        { get; set; } = false;
+        /// <summary>
+        /// Ethernet-adapterin nimi Verkkosensorille.
+        /// Tyhjä = ensimmäinen Ethernet-adapteri automaattisesti.
+        /// Esimerkki: "Intel(R) Ethernet" tai "Realtek PCIe GbE"
+        /// </summary>
+        public string NetworkSensorInterface     { get; set; } = "";
+        /// <summary>Gateway-IP (käytetään Rogue DHCP + ARP-myrkytystunnistukseen).</summary>
+        public string KnownGatewayIp             { get; set; } = "";
+
+
+        // ── Torjuntatilat ─────────────────────────────────────────────
+        /// <summary>
+        /// Observe  = Vain lokitus, ei automaattista toimintaa.
+        /// Recommend = Lokitus + webhook-ilmoitukset, ei estoja.
+        /// Enforce  = Lokitus + ilmoitukset + automaattinen MAC-esto RouterContainment:n kautta.
+        /// </summary>
+        public EnforcementMode EnforcementMode      { get; set; } = EnforcementMode.Recommend;
+
+        // ── Dashboard-autentikointi ───────────────────────────────────
+        /// <summary>
+        /// Bearer-token /api/* -endpointtien suojaukseen.
+        /// Tyhjä = ei autentikointia (oletus, sopii localhost-käyttöön).
+        /// Aseta esim. satunnainen UUID: "550e8400-e29b-41d4-a716-446655440000"
+        /// </summary>
+        public string DashboardToken               { get; set; } = "";
+
+        // ── Salaisuuksien tallennus ───────────────────────────────────
+        /// <summary>
+        /// Kuka voi purkaa tiedostoon salatut avaimet ja salasanat.
+        /// 0 = vain nykyinen Windows-käyttäjä, 1 = kaikki tämän koneen käyttäjät (palvelukäyttö).
+        /// </summary>
+        public SecretScope SecretScope             { get; set; } = SecretScope.CurrentUser;
+
+        /// <summary>Salatut arvot, joita tämä käyttäjä ei voinut purkaa.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public Dictionary<string, string> UnreadableSecrets { get; } = new();
+
         // ── Kanavasuositus ────────────────────────────────────────
         /// <summary>Häiriöpisteraja jonka ylittyessä kanavasuositus lähetetään.</summary>
         public double ChannelRecommendationThreshold { get; set; } = 15.0;
@@ -171,25 +250,106 @@ namespace WifiAnalyzerPro
         private const string DefaultPath = "wifi_config.json";
 
         private static readonly JsonSerializerOptions JsonRead  =
-            new() { PropertyNameCaseInsensitive = true };
+            new()
+            {
+                PropertyNameCaseInsensitive = true,
+                AllowTrailingCommas         = true,
+                ReadCommentHandling         = JsonCommentHandling.Skip
+            };
         private static readonly JsonSerializerOptions JsonWrite =
-            new() { WriteIndented = true };
+            new()
+            {
+                WriteIndented = true,
+                // Paikallinen tiedosto: "+" ja ä kirjoitetaan sellaisenaan eikä \u-koodeina
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            };
+
+        /// <summary>
+        /// Salaa tiedostosta löytyvät selväkieliset salaisuudet. Virhe ei estä käynnistystä,
+        /// mutta se kirjataan, jotta selväkieliseksi jäänyt avain ei jää huomaamatta.
+        /// </summary>
+        public static void ProtectSecrets(string path, SecretScope scope)
+        {
+            try
+            {
+                var names = SecretProtector.ProtectFile(path, scope);
+                if (names.Count > 0)
+                    AppLogger.Log($"[Config] Salattiin tiedostoon {path}: {string.Join(", ", names)}");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"[Config] VAROITUS: salaisuudet jäivät selväkielisiksi ({path}): {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Viimeisimmän Load-kutsun virhe, tai null jos lataus onnistui.
+        /// Käynnistys näyttää tämän käyttäjälle: aiemmin rikkinäinen tiedosto
+        /// korvautui oletusasetuksilla huomaamatta.
+        /// </summary>
+        public static string LastError { get; private set; }
 
         public static WifiConfig Load(string path = DefaultPath)
         {
+            LastError = null;
             if (!File.Exists(path)) { var d = new WifiConfig(); Save(d, path); return d; }
+            if (TryLoad(path, out var cfg, out var error)) return cfg;
+            LastError = error;
+            AppLogger.Log($"[Config] Lataus epäonnistui, käytetään oletuksia: {error}");
+            return new WifiConfig();
+        }
+
+        /// <summary>Lataa asetukset. Palauttaa false eikä koskaan oletuksia, jos tiedosto on viallinen.</summary>
+        public static bool TryLoad(string path, out WifiConfig cfg, out string error)
+        {
+            cfg = null; error = null;
             try
             {
-                var cfg = JsonSerializer.Deserialize<WifiConfig>(
+                cfg = JsonSerializer.Deserialize<WifiConfig>(
                     File.ReadAllText(path, System.Text.Encoding.UTF8), JsonRead);
-                return cfg ?? new WifiConfig();
+                if (cfg == null) { error = $"{path}: tiedosto on tyhjä"; return false; }
+
+                SecretProtector.UnprotectAll(cfg);
+                if (cfg.UnreadableSecrets.Count > 0)
+                    AppLogger.Log($"[Config] Ei voitu purkaa (toinen Windows-tili tai kone?): " +
+                                  string.Join(", ", cfg.UnreadableSecrets.Keys));
+                ProtectSecrets(path, cfg.SecretScope);
+                return true;
             }
-            catch (Exception ex) { AppLogger.Log($"[Config] Lataus: {ex.Message}"); return new WifiConfig(); }
+            catch (JsonException ex)
+            {
+                error = $"{path}: JSON-virhe rivillä {(ex.LineNumber ?? 0) + 1} — " +
+                        "tarkista puuttuva pilkku edelliseltä riviltä";
+            }
+            catch (Exception ex) { error = $"{path}: {ex.Message}"; }
+            return false;
+        }
+
+        /// <summary>Asetukset JSON-muodossa niin, että salaisuudet ovat salattuina.</summary>
+        private static string SerializeProtected(WifiConfig cfg)
+        {
+            var node = JsonSerializer.SerializeToNode(cfg, JsonWrite).AsObject();
+            foreach (string name in SecretProtector.SecretNames)
+            {
+                string value = (string)SecretProtector.Property(name).GetValue(cfg);
+                // Tyhjä arvo, jota ei aiemmin voitu purkaa, säilyy tiedostossa ennallaan
+                if (string.IsNullOrEmpty(value) && cfg.UnreadableSecrets.TryGetValue(name, out var original))
+                    node[name] = original;
+                else
+                    node[name] = SecretProtector.Protect(value, cfg.SecretScope);
+            }
+            return node.ToJsonString(JsonWrite);
         }
 
         public static void Save(WifiConfig cfg, string path = DefaultPath)
         {
-            try { File.WriteAllText(path, JsonSerializer.Serialize(cfg, JsonWrite), System.Text.Encoding.UTF8); }
+            // Kirjoitus väliaikaistiedoston kautta: katkennut kirjoitus ei riko asetuksia.
+            string tmp = path + ".tmp";
+            try
+            {
+                File.WriteAllText(tmp, SerializeProtected(cfg), System.Text.Encoding.UTF8);
+                File.Move(tmp, path, overwrite: true);
+            }
             catch (Exception ex) { AppLogger.Log($"[Config] Tallennus: {ex.Message}"); }
         }
 
@@ -222,7 +382,7 @@ namespace WifiAnalyzerPro
                 w.Add($"⚠ MaxHistoryPoints ({cfg.MaxHistoryPoints}) suositus 60–360.");
             if (!string.IsNullOrWhiteSpace(cfg.AlertWebhookUrl) &&
                 !Uri.TryCreate(cfg.AlertWebhookUrl, UriKind.Absolute, out _))
-                w.Add($"⚠ AlertWebhookUrl '{cfg.AlertWebhookUrl}' ei ole kelvollinen URL.");
+                w.Add("⚠ AlertWebhookUrl ei ole kelvollinen URL.");
             return w;
         }
     }

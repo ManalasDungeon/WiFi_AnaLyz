@@ -2,7 +2,8 @@
 
 **Reaaliaikainen Wi-Fi-analysointi- ja tietoturvajärjestelmä Windowsille**
 
-![.NET](https://img.shields.io/badge/.NET-6%2B-512BD4?logo=dotnet)
+[![Build and test](https://github.com/ManalasDungeon/WiFi_AnaLyz/actions/workflows/build.yml/badge.svg)](https://github.com/ManalasDungeon/WiFi_AnaLyz/actions/workflows/build.yml)
+![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4?logo=windows)
 ![Npcap](https://img.shields.io/badge/Npcap-1.70%2B-00B4D8)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -95,7 +96,7 @@ WifiAnalyzerPro on Windows-komentorivisovellus joka yhdistää aktiivisen WLAN-s
 | Komponentti | Versio |
 |---|---|
 | Windows | 10 build 1903+ tai Windows 11 |
-| .NET SDK | 6.0+ |
+| .NET SDK | 10.0+ |
 | [Npcap](https://npcap.com) | 1.70+ |
 
 > **Windows 11 24H2+**: Asetukset → Yksityisyys → Sijainti → Päälle
@@ -103,21 +104,23 @@ WifiAnalyzerPro on Windows-komentorivisovellus joka yhdistää aktiivisen WLAN-s
 ### 1. Kloonaa
 
 ```bash
-git clone https://github.com/sinun-kayttajatunnus/WifiAnalyzerPro.git
-cd WifiAnalyzerPro
+git clone https://github.com/ManalasDungeon/WiFi_AnaLyz.git
+cd WiFi_AnaLyz
 ```
 
 ### 2. Rakenna
 
 ```bash
-dotnet build -c Release
+dotnet build WiFi_AnaLyz.slnx -c Release
 ```
+
+Testit: `dotnet test Tests/WifiAnalyzerPro.Tests.csproj`
 
 ### 3. Käynnistä (Admin-oikeudet)
 
 ```bash
 # Suorita järjestelmänvalvojana (pakettien kaappaus vaatii Admin)
-dotnet run -c Release
+dotnet run --project WiFi_AnaLyz.csproj -c Release
 ```
 
 tai suorita käännetty `.exe` hiiren oikealla → "Suorita järjestelmänvalvojana".
@@ -165,6 +168,21 @@ Ohjelma luo `wifi_config.json`:n automaattisesti ensimmäisellä käynnistyskerr
   "OPNsenseUrl": ""
 }
 ```
+
+### Avaimet ja salasanat
+
+Kirjoita API-avain tai salasana tiedostoon tavallisena tekstinä. Ohjelma salaa sen Windowsin DPAPI:lla, kun se lukee tiedoston, ja arvo muuttuu muotoon `"dpapi:..."`. Salauksen voi purkaa vain sama Windows-käyttäjä samalla koneella.
+
+```bash
+# Salaa tiedosto käynnistämättä ohjelmaa
+WiFi_AnaLyz.exe --protect-config polku\wifi_config.json
+```
+
+Jos ajat ohjelmaa Windows-palveluna, aseta `"SecretScope": 1` ennen avainten lisäämistä. Silloin kaikki koneen käyttäjät voivat purkaa ne. `wifi_config.json` ei kuulu versionhallintaan.
+
+### Monitor-tila
+
+Windows antaa ohjelmalle oletuksena vain tämän koneen oman liikenteen. Beacon-, probe-, deauth- ja EAPOL-kehykset näkyvät vain monitor-tilassa: aseta `"EnableMonitorMode": true`. Se vaatii tukevan sovittimen ja Npcapin "raw 802.11" -asetuksen, ja sovittimen oma Wi-Fi-yhteys katkeaa siksi aikaa. Dashboardin sensorikattavuus näyttää, mitä ohjelma kulloinkin näkee.
 
 ### OUI-tietokanta (valinnainen)
 
@@ -341,4 +359,4 @@ MIT — katso [LICENSE](LICENSE)
 
 ---
 
-*~9 500 riviä C# · 30 tiedostoa · .NET 6+ · SharpPcap · ManagedNativeWifi*
+*C# · .NET 10 · SharpPcap · ManagedNativeWifi · SQLite*

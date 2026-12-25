@@ -21,7 +21,16 @@ namespace WifiAnalyzerPro
     /// </summary>
     public class WebDashboard : IDisposable
     {
-        private readonly WifiConfig _cfg;
+        private volatile WifiConfig _cfg;
+        public Action<WifiConfig> OnConfigChanged { get; set; }
+
+        // Callback porttiSkaannauksen käynnistämiseen
+        public Func<string, string, System.Threading.Tasks.Task> OnScanDevice { get; set; }
+        // Callback laitteen merkitsemiseen luotetuksi
+        public Action<string, bool> OnTrustDevice { get; set; }
+        // Callback manuaalisen PCAP-nauhoituksen käynnistämiseen
+        public Action<string> OnStartPcap { get; set; }
+
         private readonly Func<DashboardData> _dataProvider;
         private HttpListener _listener;
         private CancellationTokenSource _cts;
@@ -49,22 +58,37 @@ namespace WifiAnalyzerPro
             int port = _cfg.WebDashboardPort;
             if (port <= 0) { Status = "Web-dashboard pois käytöstä (port=0)"; return; }
 
-            try
+            // Kokeile ensin localhost (ei vaadi netsh-rekisteröintiä)
+            // Jos epäonnistuu, yritä + (vaatii Admin tai netsh urlacl)
+            string[] prefixes = {
+                $"http://localhost:{port}/",
+                $"http://127.0.0.1:{port}/",
+            };
+
+            foreach (var prefix in prefixes)
             {
-                _listener = new HttpListener();
-                _listener.Prefixes.Add($"http://localhost:{port}/");
-                _listener.Start();
-                _cts           = new CancellationTokenSource();
-                _serveTask     = Task.Run(() => ServeLoopAsync(_cts.Token));
-                _keepAliveTask = Task.Run(() => KeepAliveLoopAsync(_cts.Token));
-                Status = $"http://localhost:{port}/";
-                AppLogger.Log($"[Web] Dashboard: {Status}");
+                try
+                {
+                    _listener = new HttpListener();
+                    _listener.Prefixes.Add(prefix);
+                    _listener.Start();
+                    _cts           = new CancellationTokenSource();
+                    _serveTask     = Task.Run(() => ServeLoopAsync(_cts.Token));
+                    _keepAliveTask = Task.Run(() => KeepAliveLoopAsync(_cts.Token));
+                    Status = prefix.TrimEnd('/');
+                    AppLogger.Log($"[Web] Dashboard: {Status}");
+                    return; // onnistui
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"[Web] Prefix '{prefix}' epäonnistui: {ex.Message}");
+                    try { _listener?.Stop(); _listener?.Close(); } catch { }
+                    _listener = null;
+                }
             }
-            catch (Exception ex)
-            {
-                Status = $"Ei käynnistynyt: {ex.Message}";
-                AppLogger.Log($"[Web] Käynnistys: {ex.Message}");
-            }
+
+            Status = $"Ei käynnistynyt — aja Admin-oikeuksilla tai vaihda portti";
+            AppLogger.Log($"[Web] Dashboard ei käynnistynyt portilla {port}");
         }
 
         // SSE-asetukset
@@ -160,7 +184,12 @@ namespace WifiAnalyzerPro
         /// Kirjoittaa buf kaikille SSE-asiakkaille. Jokainen kirjoitus saa WriteTimeoutMs
         /// aikarajan — hitaat tai katkenneet asiakkaat poistetaan välittömästi.
         /// </summary>
-        private void PushCore(byte[] buf)
+        // Snapshot, DPI ja keep-alive kirjoittavat samaan virtaan eri säikeistä
+        private readonly object _sseWriteLock = new();
+
+        private void PushCore(byte[] buf) { lock (_sseWriteLock) PushCoreLocked(buf); }
+
+        private void PushCoreLocked(byte[] buf)
         {
             HttpListenerResponse[] snapshot;
             lock (_sseLock) snapshot = _sseClients.ToArray();
@@ -228,20 +257,7 @@ namespace WifiAnalyzerPro
                 {
                     await Task.Delay(TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
 
-                    HttpListenerResponse[] snapshot;
-                    lock (_sseLock) snapshot = _sseClients.ToArray();
-
-                    List<HttpListenerResponse> dead = null;
-                    foreach (var resp in snapshot)
-                    {
-                        try { resp.OutputStream.Write(beat, 0, beat.Length); resp.OutputStream.Flush(); }
-                        catch { (dead ??= new List<HttpListenerResponse>()).Add(resp); }
-                    }
-                    if (dead != null)
-                    {
-                        lock (_sseLock)
-                            foreach (var d in dead) { _sseClients.Remove(d); try { d.Close(); } catch { } }
-                    }
+                    PushCore(beat);
                 }
             }
             catch (OperationCanceledException) { }
@@ -252,20 +268,315 @@ namespace WifiAnalyzerPro
             try
             {
                 string path = ctx.Request.Url?.AbsolutePath ?? "/";
+
+                // ── Autentikointi (jos DashboardToken asetettu) ─────────
+                // Ohitetaan / (HTML-sivu) ja /metrics (Prometheus-standardi ei tue autentikointia)
+                if (path != "/metrics" && !IsAuthorized(ctx.Request))
+                {
+                    AppLogger.Log($"[Web] 401 {path} {ctx.Request.RemoteEndPoint}");
+                    ctx.Response.Headers["WWW-Authenticate"] = "Bearer realm=\"WifiAnalyzerPro\"";
+                    SendJson(ctx, "{\"error\":\"Avaa dashboard osoitteella /?token=<DashboardToken>\"}", 401);
+                    return;
+                }
+
+                // Selain lähettää Origin-otsikon aina POST-pyynnössä. Näin muut verkkosivut
+                // eivät voi muuttaa asetuksia tai käynnistää skannauksia käyttäjän selaimen kautta.
+                if (ctx.Request.HttpMethod == "POST" && !IsSafePost(
+                        ctx.Request.Headers["Origin"], ctx.Request.UserHostName, ctx.Request.ContentType))
+                {
+                    AppLogger.Log($"[Web] Estetty POST {path}, Origin={ctx.Request.Headers["Origin"]}");
+                    SendJson(ctx, "{\"error\":\"Pyyntö toiselta sivustolta estetty\"}", 403);
+                    return;
+                }
+
+                // Onnistunut ?token= vaihtuu evästeeksi, jotta tyylit, skripti ja API toimivat
+                if (path == "/" && !string.IsNullOrEmpty(_cfg.DashboardToken) &&
+                    !string.IsNullOrEmpty(ctx.Request.QueryString["token"]))
+                {
+                    ctx.Response.Headers["Set-Cookie"] =
+                        $"{TokenCookie}={HashToken(_cfg.DashboardToken)}; HttpOnly; SameSite=Strict; Path=/";
+                    ctx.Response.Redirect("/");
+                    ctx.Response.Close();
+                    return;
+                }
+
                 switch (path)
                 {
                     case "/api/events":      HandleSse(ctx);     break;
                     case "/api/data":        HandleJson(ctx);    break;
+                    case "/api/config":
+                        if (ctx.Request.HttpMethod == "GET")  HandleConfigGet(ctx);
+                        else if (ctx.Request.HttpMethod == "POST") HandleConfigPost(ctx);
+                        else { ctx.Response.StatusCode = 405; ctx.Response.Close(); }
+                        break;
+                    case "/api/scan":        HandleScan(ctx);    break;
+                    case "/api/devices":     HandleDevices(ctx); break;
+                    case "/api/trust":       HandleTrust(ctx);   break;
+                    case "/api/pcap":        HandlePcap(ctx);    break;
                     case "/metrics":         HandleMetrics(ctx); break;
-                    // Staattiset tiedostot — CSS ja JS kirjoitetaan save-kansioon
-                    // ja tarjoillaan selaimelle erikseen. Ilman näitä reittejä pyynöt
-                    // ohjautuivat HandleHtml:ään joka palautti HTML:n CSS:n sijaan.
                     case "/wifi_report.css": HandleStaticFile(ctx, "wifi_report.css", "text/css"); break;
-                    case "/wifi_report.js":  HandleStaticFile(ctx, "wifi_report.js",  "application/javascript"); break;
+                    case "/wifi_report.js":  HandleJsInMemory(ctx); break;
                     default:                 HandleHtml(ctx);    break;
                 }
             }
             catch (Exception ex) { AppLogger.Log($"[Web] Request: {ex.Message}"); }
+        }
+
+        /// <summary>
+        /// Tarkistaa Authorization: Bearer -tokenin tai ?token= query-parametrin.
+        /// Käyttää constant-time-vertailua timing attack -suojaukseen.
+        /// </summary>
+        private const string TokenCookie = "wap_session";
+
+        /// <summary>Selaimessa avattava osoite, tarvittaessa tokenin kanssa.</summary>
+        public string LaunchUrl => string.IsNullOrEmpty(_cfg.DashboardToken)
+            ? Status : $"{Status}/?token={Uri.EscapeDataString(_cfg.DashboardToken)}";
+
+        public void ApplyConfig(WifiConfig cfg) { if (cfg != null) _cfg = cfg; }
+
+        internal static bool IsSafePost(string origin, string host, string contentType)
+        {
+            if (contentType == null ||
+                !contentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase)) return false;
+            return string.IsNullOrEmpty(origin) ||
+                   string.Equals(origin, "http://" + host, StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static string HashToken(string token)
+            => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Encoding.UTF8.GetBytes(token ?? "")));
+
+        private bool IsAuthorized(HttpListenerRequest req)
+        {
+            string expected = _cfg.DashboardToken;
+            if (string.IsNullOrEmpty(expected)) return true;
+
+            string auth = req.Headers["Authorization"] ?? "";
+            if (auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) &&
+                ConstantTimeEquals(auth.Substring(7).Trim(), expected)) return true;
+
+            string cookie = req.Cookies[TokenCookie]?.Value;
+            if (cookie != null && ConstantTimeEquals(cookie, HashToken(expected))) return true;
+
+            string query = req.QueryString["token"];
+            return !string.IsNullOrEmpty(query) && ConstantTimeEquals(query, expected);
+        }
+
+        /// <summary>Constant-time merkkijono-vertailu — estää timing attack -tietovuodon.</summary>
+        private static bool ConstantTimeEquals(string a, string b)
+        {
+            if (a == null || b == null) return false;
+            int diff = a.Length ^ b.Length;
+            int len  = Math.Min(a.Length, b.Length);
+            for (int i = 0; i < len; i++)
+                diff |= a[i] ^ b[i];
+            return diff == 0;
+        }
+
+        // ── Konfiguraatio GET / POST ───────────────────────────
+
+        private static string Mask(string secret) => string.IsNullOrEmpty(secret) ? "" : "***";
+
+        private void HandleConfigGet(HttpListenerContext ctx)
+        {
+            try
+            {
+                // Palauttaa nykyisen konfiguraation JSON:na (ilman salasanoja)
+                var safe = new
+                {
+                    _cfg.MinScanIntervalSeconds,
+                    _cfg.RssiAlertThreshold,
+                    _cfg.RssiAlertClearThreshold,
+                    _cfg.AlertCooldownSeconds,
+                    _cfg.WebDashboardPort,
+                    _cfg.EnableAutoCapture,
+                    _cfg.CaptureDirectory,
+                    _cfg.CaptureDurationSeconds,
+                    _cfg.CaptureRetentionDays,
+                    _cfg.CaptureMaxDirectorySizeMb,
+                    // Webhook-osoite on salaisuus: sen tunteva voi lähettää viestejä kanavalle
+                    DiscordWebhookUrl = Mask(_cfg.DiscordWebhookUrl),
+                    SlackWebhookUrl   = Mask(_cfg.SlackWebhookUrl),
+                    SmtpHost      = _cfg.SmtpHost,
+                    SmtpPort      = _cfg.SmtpPort,
+                    SmtpTo        = _cfg.SmtpTo,
+                    SmtpUseSsl    = _cfg.SmtpUseSsl,
+                    _cfg.EnableThreatIntel,
+                    OtxApiKey     = string.IsNullOrEmpty(_cfg.OtxApiKey)     ? "" : "***",
+                    AbuseIpDbApiKey = string.IsNullOrEmpty(_cfg.AbuseIpDbApiKey) ? "" : "***",
+                    _cfg.ChannelRecommendationThreshold,
+                    _cfg.ComplianceScheduleDay,
+                    _cfg.ComplianceScheduleHour,
+                    _cfg.EnableHoneypotSoftAp,
+                    _cfg.MaxConsoleRows,
+                    _cfg.ThemeColor,
+                };
+                WriteJson(ctx, System.Text.Json.JsonSerializer.Serialize(safe));
+            }
+            catch (Exception ex) { AppLogger.Log($"[Web] ConfigGet: {ex.Message}"); }
+        }
+
+        private void HandleConfigPost(HttpListenerContext ctx)
+        {
+            try
+            {
+                using var reader = new System.IO.StreamReader(
+                    ctx.Request.InputStream, System.Text.Encoding.UTF8);
+                string body = reader.ReadToEnd();
+
+                if (string.IsNullOrWhiteSpace(body))
+                {
+                    ctx.Response.StatusCode = 400;
+                    WriteJson(ctx, "{\"error\":\"Tyhjä pyyntö\"}");
+                    return;
+                }
+
+                // Lataa nykyinen konfiguraatio, päivitä muuttuneet kentät
+                string cfgPath = System.IO.Path.Combine(
+                    string.IsNullOrWhiteSpace(_cfg.SaveDirectory) ? "." : _cfg.SaveDirectory,
+                    "wifi_config.json");
+                if (!System.IO.File.Exists(cfgPath))
+                    cfgPath = "wifi_config.json";
+
+                // Rikkinäistä tiedostoa ei korvata oletuksilla: silloin katoaisivat kaikki asetukset ja avaimet.
+
+                if (!WifiConfigLoader.TryLoad(cfgPath, out var current, out var loadError))
+
+                {
+
+                    SendJson(ctx, JsonSerializer.Serialize(new { error = "Asetustiedosto on viallinen, korjaa se ensin. " + loadError }), 409);
+
+                    return;
+
+                }
+
+                // Parsitaan PATCH-tyylisesti: otetaan vain tunnetut kentät
+                var opts = new System.Text.Json.JsonSerializerOptions
+                    { PropertyNameCaseInsensitive = true };
+                var patch = System.Text.Json.JsonSerializer
+                    .Deserialize<ConfigPatch>(body, opts);
+
+                if (patch == null)
+                {
+                    ctx.Response.StatusCode = 400;
+                    WriteJson(ctx, "{\"error\":\"JSON-parsinta epäonnistui\"}");
+                    return;
+                }
+
+                // Päivitä vain ei-null arvot
+                if (patch.MinScanIntervalSeconds.HasValue)
+                    current.MinScanIntervalSeconds = patch.MinScanIntervalSeconds.Value;
+                if (patch.RssiAlertThreshold.HasValue)
+                    current.RssiAlertThreshold = patch.RssiAlertThreshold.Value;
+                if (patch.RssiAlertClearThreshold.HasValue)
+                    current.RssiAlertClearThreshold = patch.RssiAlertClearThreshold.Value;
+                if (patch.AlertCooldownSeconds.HasValue)
+                    current.AlertCooldownSeconds = patch.AlertCooldownSeconds.Value;
+                if (patch.EnableAutoCapture.HasValue)
+                    current.EnableAutoCapture = patch.EnableAutoCapture.Value;
+                if (patch.CaptureRetentionDays.HasValue)
+                    current.CaptureRetentionDays = patch.CaptureRetentionDays.Value;
+                if (patch.CaptureMaxDirectorySizeMb.HasValue)
+                    current.CaptureMaxDirectorySizeMb = patch.CaptureMaxDirectorySizeMb.Value;
+                if (patch.DiscordWebhookUrl != null && patch.DiscordWebhookUrl != "***")
+                    current.DiscordWebhookUrl = patch.DiscordWebhookUrl;
+                if (patch.SlackWebhookUrl != null && patch.SlackWebhookUrl != "***")
+                    current.SlackWebhookUrl = patch.SlackWebhookUrl;
+                if (patch.SmtpHost != null)       current.SmtpHost = patch.SmtpHost;
+                if (patch.SmtpPort.HasValue)      current.SmtpPort = patch.SmtpPort.Value;
+                if (patch.SmtpTo != null)         current.SmtpTo   = patch.SmtpTo;
+                if (patch.EnableThreatIntel.HasValue)
+                    current.EnableThreatIntel = patch.EnableThreatIntel.Value;
+                if (!string.IsNullOrEmpty(patch.OtxApiKey) && patch.OtxApiKey != "***")
+                    current.OtxApiKey = patch.OtxApiKey;
+                if (!string.IsNullOrEmpty(patch.AbuseIpDbApiKey) && patch.AbuseIpDbApiKey != "***")
+                    current.AbuseIpDbApiKey = patch.AbuseIpDbApiKey;
+                if (patch.ChannelRecommendationThreshold.HasValue)
+                    current.ChannelRecommendationThreshold = patch.ChannelRecommendationThreshold.Value;
+                if (patch.ComplianceScheduleDay.HasValue)
+                    current.ComplianceScheduleDay = patch.ComplianceScheduleDay.Value;
+                if (patch.ComplianceScheduleHour.HasValue)
+                    current.ComplianceScheduleHour = patch.ComplianceScheduleHour.Value;
+
+                // Validoi
+                var warnings = WifiConfigLoader.Validate(current);
+
+                // Tallenna tiedostoon
+                WifiConfigLoader.Save(current, cfgPath);
+
+                // Ilmoita enginelle (hot-reload)
+                _cfg = current;
+                OnConfigChanged?.Invoke(current);
+
+                AppLogger.Log($"[Web] Konfiguraatio päivitetty selaimen kautta");
+
+                string resp = warnings.Count > 0
+                    ? $"{{\"ok\":true,\"warnings\":{System.Text.Json.JsonSerializer.Serialize(warnings)}}}"
+                    : "{\"ok\":true}";
+                WriteJson(ctx, resp);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"[Web] ConfigPost: {ex.Message}");
+                ctx.Response.StatusCode = 500;
+                WriteJson(ctx, $"{{\"error\":{System.Text.Json.JsonSerializer.Serialize(ex.Message)}}}");
+            }
+        }
+
+        // PATCH-malli: kaikki nullable jotta vain muuttuneet kentät lähetetään
+        private class ConfigPatch
+        {
+            public int?    MinScanIntervalSeconds  { get; set; }
+            public int?    RssiAlertThreshold      { get; set; }
+            public int?    RssiAlertClearThreshold { get; set; }
+            public int?    AlertCooldownSeconds    { get; set; }
+            public bool?   EnableAutoCapture       { get; set; }
+            public int?    CaptureRetentionDays    { get; set; }
+            public int?    CaptureMaxDirectorySizeMb { get; set; }
+            public string  DiscordWebhookUrl       { get; set; }
+            public string  SlackWebhookUrl         { get; set; }
+            public string  SmtpHost                { get; set; }
+            public int?    SmtpPort                { get; set; }
+            public string  SmtpTo                  { get; set; }
+            public bool?   EnableThreatIntel       { get; set; }
+            public string  OtxApiKey               { get; set; }
+            public string  AbuseIpDbApiKey         { get; set; }
+            public double? ChannelRecommendationThreshold { get; set; }
+            public int?    ComplianceScheduleDay   { get; set; }
+            public int?    ComplianceScheduleHour  { get; set; }
+        }
+
+        private static void WriteJson(HttpListenerContext ctx, string json)
+        {
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(json);
+            ctx.Response.ContentType     = "application/json; charset=utf-8";
+            ctx.Response.ContentLength64 = bytes.Length;
+            ctx.Response.Headers["Cache-Control"] = "no-cache";
+            ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
+            ctx.Response.Close();
+        }
+
+        // ── wifi_report.js muistista — ei riippuvuutta levytiedostosta ──────
+
+        private void HandleJsInMemory(HttpListenerContext ctx)
+        {
+            try
+            {
+                // Generoi JS muistissa — aina ajantasainen, ei caching-ongelmia
+                string js = ReportExporter.GetDashboardJsPublic();
+                byte[] buf = System.Text.Encoding.UTF8.GetBytes(js);
+                ctx.Response.ContentType                            = "application/javascript; charset=utf-8";
+                ctx.Response.ContentLength64                        = buf.Length;
+                ctx.Response.Headers["Cache-Control"]               = "no-cache";
+                ctx.Response.OutputStream.Write(buf, 0, buf.Length);
+                ctx.Response.Close();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"[Web] JS muistista: {ex.Message}");
+                ctx.Response.StatusCode = 500;
+                ctx.Response.Close();
+            }
         }
 
         private void HandleStaticFile(HttpListenerContext ctx, string filename, string contentType)
@@ -280,7 +591,6 @@ namespace WifiAnalyzerPro
                     ctx.Response.ContentType                            = contentType + "; charset=utf-8";
                     ctx.Response.ContentLength64                        = bytes.Length;
                     ctx.Response.Headers["Cache-Control"]               = "no-cache";
-                    ctx.Response.Headers["Access-Control-Allow-Origin"] = "*";
                     ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
                     ctx.Response.Close();
                     return;
@@ -294,9 +604,19 @@ namespace WifiAnalyzerPro
 
         private void HandleSse(HttpListenerContext ctx)
         {
+            // Raja tarkistetaan ennen otsikoiden lähetystä; sen jälkeen tilakoodia ei voi muuttaa
+            bool full;
+            lock (_sseLock) full = _sseClients.Count >= MaxSseClients;
+            if (full)
+            {
+                AppLogger.Log($"[Web] SSE hylätty: max {MaxSseClients} asiakasta saavutettu");
+                ctx.Response.StatusCode = 503;
+                ctx.Response.Close();
+                return;
+            }
+
             ctx.Response.ContentType                            = "text/event-stream";
             ctx.Response.Headers["Cache-Control"]               = "no-cache";
-            ctx.Response.Headers["Access-Control-Allow-Origin"] = "*";
             ctx.Response.Headers["X-Accel-Buffering"]           = "no";
             ctx.Response.SendChunked                            = true;
 
@@ -325,13 +645,6 @@ namespace WifiAnalyzerPro
             // Enimmäisasiakasrajoitus — suojelee palvelinta yhteysvuodolta
             lock (_sseLock)
             {
-                if (_sseClients.Count >= MaxSseClients)
-                {
-                    ctx.Response.StatusCode = 503;
-                    ctx.Response.Close();
-                    AppLogger.Log($"[Web] SSE hylätty: max {MaxSseClients} asiakasta saavutettu");
-                    return;
-                }
                 _sseClients.Add(ctx.Response);
             }
             // Yhteys jää auki — Push() ja KeepAliveLoop kirjoittavat siihen.
@@ -345,6 +658,119 @@ namespace WifiAnalyzerPro
                 ? JsonSerializer.Serialize(data)
                 : "{\"error\":\"ei dataa\"}";
             WriteResponse(ctx, json, "application/json");
+        }
+
+        // ── Porttiskannaus ────────────────────────────────────────
+
+        private void HandleScan(HttpListenerContext ctx)
+        {
+            if (ctx.Request.HttpMethod != "POST")
+            { ctx.Response.StatusCode = 405; ctx.Response.Close(); return; }
+
+            try
+            {
+                string body = new System.IO.StreamReader(
+                    ctx.Request.InputStream, System.Text.Encoding.UTF8).ReadToEnd();
+                var req = System.Text.Json.JsonSerializer.Deserialize
+                    <System.Collections.Generic.Dictionary<string, string>>(body);
+
+                string ip  = req?.GetValueOrDefault("ip")  ?? "";
+                string mac = req?.GetValueOrDefault("mac") ?? "";
+
+                if (!NetworkInfo.IsPrivateIpv4(ip))
+                {
+                    SendJson(ctx, JsonSerializer.Serialize(new { error = "Anna lähiverkon IPv4-osoite" }), 400);
+                    return;
+                }
+
+                // Käynnistä skannaus taustalla
+                if (OnScanDevice != null)
+                    _ = OnScanDevice(ip, mac);
+
+                SendJson(ctx, JsonSerializer.Serialize(new { status = "ok", ip, message = "Porttiskannaus käynnistetty" }));
+            }
+            catch (Exception ex)
+            {
+                SendJson(ctx, JsonSerializer.Serialize(new { error = ex.Message }), 500);
+            }
+        }
+
+        // ── Laiterekisteri ────────────────────────────────────────
+
+        private void HandleDevices(HttpListenerContext ctx)
+        {
+            var data   = _dataProvider?.Invoke();
+            var devices = data?.BaselineDevices
+                ?? new System.Collections.Generic.List<BaselineDevice>();
+            string json = System.Text.Json.JsonSerializer.Serialize(devices);
+            SendJson(ctx, json);
+        }
+
+        private void HandleTrust(HttpListenerContext ctx)
+        {
+            if (ctx.Request.HttpMethod != "POST")
+            { ctx.Response.StatusCode = 405; ctx.Response.Close(); return; }
+
+            try
+            {
+                string body = new System.IO.StreamReader(
+                    ctx.Request.InputStream, System.Text.Encoding.UTF8).ReadToEnd();
+                var req = System.Text.Json.JsonSerializer.Deserialize
+                    <System.Collections.Generic.Dictionary<string, string>>(body);
+
+                string mac     = req?.GetValueOrDefault("mac")     ?? "";
+                bool   trusted = req?.GetValueOrDefault("trusted") == "true";
+
+                if (!string.IsNullOrEmpty(mac))
+                    OnTrustDevice?.Invoke(mac, trusted);
+
+                SendJson(ctx, JsonSerializer.Serialize(new { status = "ok", mac, trusted }));
+            }
+            catch (Exception ex)
+            {
+                SendJson(ctx, JsonSerializer.Serialize(new { error = ex.Message }), 500);
+            }
+        }
+
+        private void SendJson(HttpListenerContext ctx, string json, int status = 200)
+        {
+            byte[] buf = System.Text.Encoding.UTF8.GetBytes(json);
+            ctx.Response.StatusCode  = status;
+            ctx.Response.ContentType = "application/json; charset=utf-8";
+            ctx.Response.ContentLength64 = buf.Length;
+            ctx.Response.OutputStream.Write(buf, 0, buf.Length);
+            ctx.Response.Close();
+        }
+
+        // ── Manuaalinen PCAP-nauhoitus ────────────────────────────
+
+        private void HandlePcap(HttpListenerContext ctx)
+        {
+            if (ctx.Request.HttpMethod != "POST")
+            { ctx.Response.StatusCode = 405; ctx.Response.Close(); return; }
+
+            try
+            {
+                string body = new System.IO.StreamReader(
+                    ctx.Request.InputStream, System.Text.Encoding.UTF8).ReadToEnd();
+                var req = System.Text.Json.JsonSerializer.Deserialize
+                    <System.Collections.Generic.Dictionary<string, string>>(body);
+                string reason = req?.GetValueOrDefault("reason") ?? "Manual";
+
+                if (OnStartPcap != null)
+                {
+                    OnStartPcap(reason);
+                    SendJson(ctx, JsonSerializer.Serialize(new { status = "ok", message = $"PCAP-nauhoitus käynnistetty ({reason})" }));
+                }
+                else
+                {
+                    SendJson(ctx, "{\"error\":\"EnableAutoCapture ei ole päällä\"}", 503);
+                }
+            }
+            catch (Exception ex)
+            {
+                SendJson(ctx, JsonSerializer.Serialize(new { error = ex.Message }), 500);
+            }
         }
 
         private void HandleMetrics(HttpListenerContext ctx)
@@ -391,8 +817,12 @@ namespace WifiAnalyzerPro
 <style>body{{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#0a0e1a;color:#e0e0e0;padding:20px}}
 h1{{color:#10b981}}table{{border-collapse:collapse;width:100%}}
 th{{background:#1a1a35;color:#3b82f6;padding:6px 8px;text-align:left}}
-td{{padding:5px 8px;border-bottom:1px solid #1a1a2e}}</style></head><body>
+td{{padding:5px 8px;border-bottom:1px solid #1a1a2e}}</style>
+<script src='https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js'></script>
+<script src='wifi_report.js'></script>
+</head><body>
 <h1>📡 Wi-Fi Analyzer Pro — {DateTime.Now:HH:mm:ss}</h1>
+<p style='color:#f59e0b'>wifi_report.html ei vielä generoitu — odota ensimmäistä skannausta tai paina E konsolissa.</p>
 <p style='color:#888;margin:8px 0 16px'>Sivu päivittyy 10 s välein. Täysi raportti: <a href='/' style='color:#3b82f6'>wifi_report.html</a></p>
 {(data == null ? "<p>Ei dataa vielä...</p>" : BuildSimpleTable(data))}
 </body></html>";
@@ -416,7 +846,6 @@ td{{padding:5px 8px;border-bottom:1px solid #1a1a2e}}</style></head><body>
             byte[] buf = Encoding.UTF8.GetBytes(body);
             ctx.Response.ContentType                            = ct;
             ctx.Response.ContentLength64                        = buf.Length;
-            ctx.Response.Headers["Access-Control-Allow-Origin"] = "*";
             ctx.Response.OutputStream.Write(buf, 0, buf.Length);
             ctx.Response.Close();
         }
@@ -483,12 +912,32 @@ td{{padding:5px 8px;border-bottom:1px solid #1a1a2e}}</style></head><body>
         /// <summary>ThreatIntel-moottorin tilarivi (OTX/AbuseIPDB, tilastot).</summary>
         public string                    ThreatIntelStatus { get; set; }
         /// <summary>TI-löydökset: (Domain, ThreatLevel, Source) -tuplet.</summary>
-        public List<(string Domain, string Level, string Source, DateTime Time)> ThreatIntelHits { get; set; }
+        public List<ThreatIntelResult> ThreatIntelHits { get; set; }
         /// <summary>Mesh-verkkojen topologiaryhmät (≥2 AP sama SSID).</summary>
         public List<MeshGroup>           MeshGroups      { get; set; }
         /// <summary>Viimeisimmät roaming-tapahtumat.</summary>
         public List<RoamingEvent>        RecentRoaming   { get; set; }
         /// <summary>Captive portal -tunnistukset (bssid, dominantTarget, pct).</summary>
-        public List<(string Bssid, string DominantTarget, int Pct)> CaptivePortals { get; set; }
+        public List<CaptivePortalInfo> CaptivePortals { get; set; }
+        /// <summary>SSID-vaihtohistoriahälytykset (Evil Twin -vahvistus).</summary>
+        public List<SsidChangeAlert>       SsidChangeAlerts    { get; set; }
+        // v4.4 — Uudet tietoturvamoduulit
+        public List<CorrelatedThreatAlert> CorrelatedThreats   { get; set; }
+        public List<ArpPoisoningAlert>     ArpPoisoningAlerts  { get; set; }
+        public List<JA3Result>             JA3Results          { get; set; }
+        public List<JA4Result>             JA4Results          { get; set; }
+        public List<DnsTunnelAlert>        DnsTunnelAlerts     { get; set; }
+        public List<RogueDhcpAlert>        RogueDhcpAlerts     { get; set; }
+        // v4.5 — Sensorikattavuus
+        public List<SensorCoverage>        SensorCoverages     { get; set; }
+        public AggregatedCoverage          Coverage            { get; set; }
+        // v4.6 — Plugin-detektorit
+        public List<DetectorStatus>        Detectors           { get; set; }
+        // v4.7 — SQLite + PortScan + IPv6
+        public List<IncidentRecord>        RecentIncidents    { get; set; }
+        public List<BaselineDevice>        BaselineDevices    { get; set; }
+        public List<PortScanResult>        PortScanResults    { get; set; }
+        public int                         TotalDevices       { get; set; }
+        public int                         OpenIncidents      { get; set; }
     }
 }
