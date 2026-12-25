@@ -312,16 +312,21 @@ Everything else uses the .NET standard library — no unnecessary dependencies.
 
 ```
 WifiAnalyzerPro/
+├── AccessPointTracker.cs    Access points, roaming, Evil Twin check, scoring
 ├── AlertManager.cs          Alerts, cooldown, webhook dispatch
 ├── BehaviorProfiler.cs      Behavioral IDS, 24h baseline, ring buffer
+├── BlockEnforcer.cs         Observe / Recommend / Enforce, protected devices
+├── CaptureService.cs        Npcap device selection and frame distribution
 ├── ChannelAnalyzer.cs       Interference scoring, band detection
 ├── ChannelLoadTracker.cs    BSS Load IE 11 tracking
 ├── ComplianceChecker.cs     PCI-DSS 4.0 + ISO 27001 rules
+├── ConnectionWatcher.cs     Which own connections may be looked up
 ├── CsvHelper.cs             RFC-4180 CSV escaping
 ├── DeauthTracker.cs         Deauth storm + PMF cross-check
 ├── DeviceScanner.cs         ARP scan + mDNS listener
 ├── DpiAnalyzer.cs           35 services + blacklist 35+ entries
 ├── EapolTracker.cs          PMKID harvesting pattern (behavioral)
+├── EngineServices.cs        Shared services for the engine parts
 ├── FrameCapabilityParser.cs HT/VHT/HE/EHT IE parsing
 ├── HiddenNodeTracker.cs     RTS/CTS + DNS/TLS SNI capture
 ├── ILogger.cs               Logging abstraction (File/Debug)
@@ -330,20 +335,25 @@ WifiAnalyzerPro/
 ├── OuiDatabase.cs           MAC vendor lookup
 ├── PassiveChannelScanner.cs Npcap 802.11 frame parsing
 ├── PcapRecorder.cs          libpcap forensic recording
+├── PeriodicTasks.cs         Recommendations, scheduled reports, clean-up
 ├── Program.cs               Main loop, console UI, key handling
 ├── ReportExporter.cs        HTML/CSS/JS/CSV/Prometheus/Compliance
 ├── RouterContainment.cs     Unifi/pfSense/OPNsense REST API
 ├── SecurityAlertDispatcher.cs Discord/Slack/Generic webhooks
+├── ServiceBudget.cs         Per-service API limits
 ├── SignalChartRenderer.cs   ASCII charts (spectrum, ping, rhythm)
 ├── SignalStats.cs           Ring buffer + Welford online + EMA
 ├── SpeedMonitor.cs          Ping + streaming throughput test
-├── ThreatIntelClient.cs     OTX + AbuseIPDB + cache + rate limiter
+├── ThreatDetectionHub.cs    Sensor events → detectors → alerts
+├── ThreatIntelClient.cs     OTX, AbuseIPDB, VirusTotal, IPinfo, RIPEstat + cache
+├── ThreatSummary.cs         Attack level and Evil Twin panel data
 ├── WebDashboard.cs          HTTP/SSE server, DashboardData
-├── WifiAnalyzerEngine.cs    Core engine, orchestration
+├── WifiAnalyzerEngine.cs    Facade that wires the parts together
 ├── WifiConfig.cs            Configuration + validation + hot-reload
 ├── WifiConfigWatcher.cs     FileSystemWatcher with debounce
 ├── WifiHoneypot.cs          Probe Request trap + SoftAP
-└── WifiQrCode.cs            QR code generator (Reed-Solomon, no deps)
+├── WifiQrCode.cs            QR code generator (Reed-Solomon, no deps)
+└── WlanScanController.cs    Wi-Fi scan scheduling and status
 ```
 
 ---

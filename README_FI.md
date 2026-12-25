@@ -313,16 +313,21 @@ Kaikki muu on .NET:n vakiokirjastoa — ei ylimääräisiä riippuvuuksia.
 
 ```
 WifiAnalyzerPro/
+├── AccessPointTracker.cs    Tukiasemat, roaming, Evil Twin -vertailu, pisteytys
 ├── AlertManager.cs          Hälytykset, cooldown, webhook
 ├── BehaviorProfiler.cs      Behavioral IDS, 24h baseline
+├── BlockEnforcer.cs         Observe / Recommend / Enforce, suojatut laitteet
+├── CaptureService.cs        Npcap-sovittimen valinta ja kehysten jakelu
 ├── ChannelAnalyzer.cs       Häiriöpisteytys, kaistatunnistus
 ├── ChannelLoadTracker.cs    BSS Load IE 11 -seuranta
 ├── ComplianceChecker.cs     PCI-DSS 4.0 + ISO 27001 -tarkistukset
+├── ConnectionWatcher.cs     Mitkä omat yhteydet saa tarkistaa
 ├── CsvHelper.cs             RFC-4180 CSV-paketointi
 ├── DeauthTracker.cs         Deauth-myrsky + PMF-ristikäyttö
 ├── DeviceScanner.cs         ARP-skannaus + mDNS
 ├── DpiAnalyzer.cs           35 palvelua + blacklist 35+ merkintää
 ├── EapolTracker.cs          PMKID-keräilymalli (behavioral)
+├── EngineServices.cs        Moottorin osien yhteiset palvelut
 ├── FrameCapabilityParser.cs HT/VHT/HE/EHT IE-parsinta
 ├── HiddenNodeTracker.cs     RTS/CTS + DNS/TLS SNI kaappaus
 ├── ILogger.cs               Lokiabstraktio (FileLogger/DebugLogger)
@@ -331,20 +336,25 @@ WifiAnalyzerPro/
 ├── OuiDatabase.cs           MAC-valmistajatietokanta
 ├── PassiveChannelScanner.cs Npcap 802.11-kehysparsinta
 ├── PcapRecorder.cs          libpcap-forensiikkanauhoitus
+├── PeriodicTasks.cs         Suositukset, ajastetut raportit, siivous
 ├── Program.cs               Pääsilmukka, konsoli, näppäimet
 ├── ReportExporter.cs        HTML/CSS/JS/CSV/Prometheus/Compliance
 ├── RouterContainment.cs     Unifi/pfSense/OPNsense REST API
 ├── SecurityAlertDispatcher.cs Discord/Slack/Generic webhook
+├── ServiceBudget.cs         Palvelukohtaiset API-rajat
 ├── SignalChartRenderer.cs   ASCII-kaaviot (spektri, ping, rytmi)
 ├── SignalStats.cs           Ring buffer + Welford + EMA
 ├── SpeedMonitor.cs          Ping + streaming-latausnopeus
-├── ThreatIntelClient.cs     OTX + AbuseIPDB + cache + rate limiter
+├── ThreatDetectionHub.cs    Sensorit → tunnistimet → hälytykset
+├── ThreatIntelClient.cs     OTX, AbuseIPDB, VirusTotal, IPinfo, RIPEstat + välimuisti
+├── ThreatSummary.cs         Hyökkäystaso ja Evil Twin -paneelin tiedot
 ├── WebDashboard.cs          HTTP/SSE-palvelin, DashboardData
-├── WifiAnalyzerEngine.cs    Ydinmoottori, orchestrointi
+├── WifiAnalyzerEngine.cs    Kokoaa osat yhteen käyttöliittymille
 ├── WifiConfig.cs            Konfiguraatio + validointi + hot-reload
 ├── WifiConfigWatcher.cs     FileSystemWatcher, debounce
 ├── WifiHoneypot.cs          Probe Request -ansa + SoftAP
-└── WifiQrCode.cs            QR-koodi (Reed-Solomon, ei riippuvuuksia)
+├── WifiQrCode.cs            QR-koodi (Reed-Solomon, ei riippuvuuksia)
+└── WlanScanController.cs    WLAN-skannausten ajoitus ja tila
 ```
 
 ---
