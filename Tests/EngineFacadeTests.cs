@@ -35,7 +35,8 @@ namespace WifiAnalyzerPro.Tests
         public event Action<RogueDhcpAlert> RogueDhcpDetected;
         public event Action<string, string, byte[], int> ProbeRequestDetected;
         public event Action<string, string> EapolFrameDetected;
-        public event Action<string, string> RemoteConnection;
+        public event Action<NewConnection> RemoteConnection;
+        public event Action<string, string> ServerNameSeen;
 
         public void Dns(string host, string mac) => DnsQueryDetected?.Invoke(host, mac, "02:00:00:00:00:AA");
         public void Sni(string host, string mac) => TlsSniDetected?.Invoke(host, mac, "02:00:00:00:00:AA");
@@ -44,7 +45,7 @@ namespace WifiAnalyzerPro.Tests
         public void Dhcp(string mac) => RogueDhcpDetected?.Invoke(new RogueDhcpAlert { ServerMac = mac, Detail = "Vieras DHCP" });
         public void Deauth(string bssid) => DeauthReceived?.Invoke(new DeauthEvent
             { Time = DateTime.Now, SenderBssid = bssid, TargetMac = "FF:FF:FF:FF:FF:FF", IsDeauth = true, IsBroadcast = true });
-        public void Connection(string ip, string mac) => RemoteConnection?.Invoke(ip, mac);
+        public void Connection(string ip, string mac) => RemoteConnection?.Invoke(new NewConnection(ip, mac, 50000, false));
     }
 
     /// <summary>Moottorin julkinen rajapinta: osien pitää toimia yhdessä kuten ennen pilkkomista.</summary>

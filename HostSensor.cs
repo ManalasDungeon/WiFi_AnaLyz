@@ -59,7 +59,8 @@ namespace WifiAnalyzerPro
         public event Action<RogueDhcpAlert>                RogueDhcpDetected    { add { } remove { } }
         public event Action<string, string, byte[], int>   ProbeRequestDetected { add { } remove { } }
         public event Action<string, string>                EapolFrameDetected   { add { } remove { } }
-        public event Action<string, string>                RemoteConnection;
+        public event Action<NewConnection>                 RemoteConnection;
+        public event Action<string, string>                ServerNameSeen;
 
         // ── HostSensor-spesifinen metatapahtuma ────────────────────
 
@@ -722,10 +723,10 @@ namespace WifiAnalyzerPro
                 payloadOffset + 20 > data.Length)
                 return;
 
-            if (IpPacket.TryGetNewConnection(data, payloadOffset, out string remoteIp))
-
-                RemoteConnection?.Invoke(remoteIp, srcMac);
-
+            if (IpPacket.TryGetNewConnection(data, payloadOffset, srcMac, out var connection))
+                RemoteConnection?.Invoke(connection);
+            if (DnsAnswer.TryParse(data, payloadOffset, out string answerName, out var addresses))
+                foreach (string ip in addresses) ServerNameSeen?.Invoke(ip, answerName);
 
             string dns =
                 HiddenNodeTracker.TryParseDnsQuery(
@@ -749,6 +750,7 @@ namespace WifiAnalyzerPro
                 return;
 
             sni = NormalizeDomain(sni);
+            ServerNameSeen?.Invoke(IpPacket.DestinationIp(data, payloadOffset), sni);
             TlsSniDetected?.Invoke(sni, srcMac, "");
 
             int tcpPayloadOffset =

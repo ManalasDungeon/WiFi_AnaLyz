@@ -46,7 +46,7 @@ WifiAnalyzerPro on Windows-komentorivisovellus joka yhdistää aktiivisen WLAN-s
 ### 🔍 Uhkatiedustelu (Threat Intelligence)
 - **AlienVault OTX** — tuntemattomien domainien automaattinen tarkistus
 - **VirusTotal** — verkkotunnusten maine
-- **IP-osoitteiden maine (oletuksena pois)** — arvioi julkiset osoitteet, joihin tämä kone ottaa yhteyden; muiden laitteiden liikennettä ei tarkisteta
+- **IP-osoitteiden maine (oletuksena pois)** — arvioi julkiset osoitteet, joihin tämä kone ottaa yhteyden; muiden laitteiden liikennettä ei tarkisteta. Hälytys kertoo ohjelman ja palvelimen; suurten pilvipalvelujen rajatapaukset merkitään matalaksi riskiksi
 - **L1-muisticache** 24 h TTL + rate limiter + in-flight deduplication
 - **Automaattinen eristys** — Malicious-löydös → RouterContainment → MAC-esto sekunnissa
 
@@ -321,6 +321,7 @@ WifiAnalyzerPro/
 ├── ChannelAnalyzer.cs       Häiriöpisteytys, kaistatunnistus
 ├── ChannelLoadTracker.cs    BSS Load IE 11 -seuranta
 ├── ComplianceChecker.cs     PCI-DSS 4.0 + ISO 27001 -tarkistukset
+├── ConnectionOwner.cs       Yhteyden avannut ohjelma (Windowsin taulut)
 ├── ConnectionWatcher.cs     Mitkä omat yhteydet saa tarkistaa
 ├── CsvHelper.cs             RFC-4180 CSV-paketointi
 ├── DeauthTracker.cs         Deauth-myrsky + PMF-ristikäyttö
@@ -341,6 +342,7 @@ WifiAnalyzerPro/
 ├── ReportExporter.cs        HTML/CSS/JS/CSV/Prometheus/Compliance
 ├── RouterContainment.cs     Unifi/pfSense/OPNsense REST API
 ├── SecurityAlertDispatcher.cs Discord/Slack/Generic webhook
+├── ServerNames.cs           IP → palvelimen nimi DNS-vastauksista ja TLS:stä
 ├── ServiceBudget.cs         Palvelukohtaiset API-rajat
 ├── SignalChartRenderer.cs   ASCII-kaaviot (spektri, ping, rytmi)
 ├── SignalStats.cs           Ring buffer + Welford + EMA

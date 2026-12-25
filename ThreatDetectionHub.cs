@@ -26,6 +26,7 @@ namespace WifiAnalyzerPro
         private readonly BehaviorProfiler       _behavior;
         private readonly ThreatIntelClient      _threatIntel;
         private readonly ConnectionWatcher      _connections = new();
+        private readonly ServerNames            _serverNames = new();
         private readonly WifiHoneypot           _honeypot;
         private readonly EapolTracker           _eapolTracker = new EapolTracker();
         private readonly DetectorManager        _detectorManager = new DetectorManager();
@@ -334,11 +335,18 @@ namespace WifiAnalyzerPro
                 _eapolTracker.RecordEapolFrame(clientMac, bssidMac);
 
             // Tämän koneen omat uudet yhteydet → osoitteen maine (oletuksena pois päältä)
-            mgr.RemoteConnection += (remoteIp, sourceMac) =>
+            mgr.ServerNameSeen   += _serverNames.Remember;
+            mgr.RemoteConnection += c =>
             {
-                if (_threatIntel?.ChecksIpAddresses == true && _connections.ShouldCheck(remoteIp, sourceMac))
-                    _threatIntel.EnqueueIpLookup(remoteIp,
-                        ti => ReportThreat(ti, remoteIp, sourceMac, null));
+                if (_threatIntel?.ChecksIpAddresses != true || !_connections.ShouldCheck(c.RemoteIp, c.SourceMac)) return;
+                // Ohjelma haetaan heti: vastauksen tullessa yhteys voi olla jo suljettu
+                string process = ConnectionOwner.FindProcessName(c);
+                _threatIntel.EnqueueIpLookup(c.RemoteIp, ti =>
+                {
+                    ti.ProcessName = process;
+                    ti.ServerName  = _serverNames.Get(c.RemoteIp);
+                    ReportThreat(ti, c.RemoteIp, c.SourceMac, null);
+                });
             };
 
             // ── v4.4 Uudet moduulit: tapahtumakytkennät ──────────────
@@ -389,37 +397,41 @@ namespace WifiAnalyzerPro
         /// <summary>Vie uhkatiedustelun osuman hälytyksiin, tietokantaan ja estoon.</summary>
         private void ReportThreat(ThreatIntelResult ti, string target, string sourceMac, string bssid)
         {
-            int sev = ti.Level == ThreatLevel.Malicious ? 3 : 2;
-
-            // Kootaan yksityiskohtainen hälytyskuvaus kaikista lähteistä
-            var sb = new System.Text.StringBuilder();
-            sb.Append($"TI ({ti.Source}): {target} {ti.Level} — ");
-            if (ti.PulseCount > 0)  sb.Append($"OTX={ti.PulseCount} ");
-            if (ti.AbuseScore  > 0) sb.Append($"Abuse={ti.AbuseScore}% ");
-            if (ti.VtMalicious > 0) sb.Append($"VT={ti.VtMalicious}/{ti.VtTotal} ");
-            if (!string.IsNullOrEmpty(ti.Country))
-                sb.Append($"[{ti.Country}] ");
-            if (!string.IsNullOrEmpty(ti.Org))
-                sb.Append($"{ti.Org} ");
-            if (!string.IsNullOrEmpty(ti.BgpPrefix))
-                sb.Append($"BGP={ti.BgpPrefix}/{ti.BgpOriginAsn} ");
-            if (ti.IsTor)     sb.Append("TOR ");
-            if (ti.Hops?.Count > 0)
-                sb.Append($"({ti.Hops.Count} hyppyä)");
-
-            string detail = sb.ToString().Trim();
-            _alerts.Add("ThreatIntel", bssid ?? sourceMac ?? "-", detail);
-            _alertDispatcher?.SendAsync("ThreatIntel", target, detail, sev);
+            int sev = ti.Level == ThreatLevel.Malicious ? 3 : ti.IsLowRisk ? 1 : 2;
+            string type   = ti.IsLowRisk ? "ThreatIntelLow" : "ThreatIntel";
+            string detail = DescribeThreat(ti);
+            _alerts.Add(type, bssid ?? sourceMac ?? "-", detail, cooldownKey: target);
+            _alertDispatcher?.SendAsync(type, target, detail, sev);
 
             if (sev == 3 && !string.IsNullOrEmpty(sourceMac))
                 _enforcer.TryBlock(sourceMac, $"ThreatIntel: {target}");
 
             _tiHits.Enqueue(ti);
-            _correlator.AddIndicator(
-                sourceMac ?? "", ThreatIndicator.ThreatIntelHit,
-                _oui.Lookup(sourceMac ?? ""));
-            _db?.AddIncident("ThreatIntel", sourceMac ?? "-", detail, sev);
+            // Rajatapaus ei saa nostaa oman koneen uhkatasoa muiden havaintojen kanssa
+            if (!ti.IsLowRisk)
+                _correlator.AddIndicator(
+                    sourceMac ?? "", ThreatIndicator.ThreatIntelHit,
+                    _oui.Lookup(sourceMac ?? ""));
+            _db?.AddIncident(type, sourceMac ?? "-", detail, sev);
             AppLogger.Log($"[TI] {target} [{ti.Level}] via {sourceMac} — {detail}");
+        }
+
+        /// <summary>Esim. "SystemSettings → graph.microsoft.com (192.0.2.1) — matala riski: AbuseIPDB 50 % · AS8075 Microsoft [NL]"</summary>
+        internal static string DescribeThreat(ThreatIntelResult ti)
+        {
+            string who    = string.IsNullOrEmpty(ti.ProcessName) ? "" : $"{ti.ProcessName} → ";
+            string where  = string.IsNullOrEmpty(ti.ServerName)  ? ti.Domain : $"{ti.ServerName} ({ti.Domain})";
+            string level  = ti.Level == ThreatLevel.Malicious ? "haitallinen" : ti.IsLowRisk ? "matala riski" : "epäilyttävä";
+            var    why    = new List<string>();
+            if (ti.AbuseScore  > 0) why.Add($"AbuseIPDB {ti.AbuseScore} %");
+            if (ti.VtMalicious > 0) why.Add($"VirusTotal {ti.VtMalicious}/{ti.VtTotal}");
+            if (ti.PulseCount  > 0) why.Add($"OTX {ti.PulseCount}");
+            if (ti.IsTor)           why.Add("Tor-verkko");
+            string owner = $"{ti.Org ?? ti.BgpAsnName}{(string.IsNullOrEmpty(ti.Country) ? "" : $" [{ti.Country}]")}".Trim();
+            if (owner.Length > 0)   why.Add(owner);
+            if (ti.IsLowRisk)       why.Add("suuren pilvipalvelun yhteiskäyttöinen osoite");
+            if (ti.Hops?.Count > 0) why.Add($"{ti.Hops.Count} hyppyä");
+            return $"{who}{where} — {level}: {string.Join(" · ", why)}";
         }
 
         /// <summary>Deauth-myrskyt prosessoidaan Update()-kutsun yhteydessä.</summary>

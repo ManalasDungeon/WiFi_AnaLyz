@@ -240,8 +240,9 @@ namespace WifiAnalyzerPro
         /// EAPOL-Key-kehyksen kryptografisia kenttiä (nonce, MIC, Key Data) ei parsita.
         /// </summary>
         public event Action<string, string> EapolFrameDetected;
-        /// <summary>Uusi yhteys: (kohteen IP, lähettäjän MAC).</summary>
-        public event Action<string, string> RemoteConnection;
+        public event Action<NewConnection> RemoteConnection;
+        /// <summary>IP-osoitteelle selvisi nimi: (IP, nimi).</summary>
+        public event Action<string, string> ServerNameSeen;
 
         private void HandleDataFrame(byte[] data, int off, int subtype, byte fc1)
         {
@@ -301,8 +302,10 @@ namespace WifiAnalyzerPro
         {
             if (payloadOff + 20 > data.Length) return;
 
-            if (IpPacket.TryGetNewConnection(data, payloadOff, out string remoteIp))
-                RemoteConnection?.Invoke(remoteIp, srcMac);
+            if (IpPacket.TryGetNewConnection(data, payloadOff, srcMac, out var connection))
+                RemoteConnection?.Invoke(connection);
+            if (DnsAnswer.TryParse(data, payloadOff, out string answerName, out var addresses))
+                foreach (string ip in addresses) ServerNameSeen?.Invoke(ip, answerName);
 
             // DNS
             string dns = HiddenNodeTracker.TryParseDnsQuery(data, payloadOff);
@@ -315,6 +318,7 @@ namespace WifiAnalyzerPro
             string sni = HiddenNodeTracker.TryParseTlsSni(data, payloadOff);
             if (sni != null)
             {
+                ServerNameSeen?.Invoke(IpPacket.DestinationIp(data, payloadOff), sni);
                 TlsSniDetected?.Invoke(sni, srcMac, bssid);
                 // JA3 + JA4: parsitaan TCP-hyötykuormasta suoraan
                 int tcpOff = IpPacket.TcpPayloadOffset(data, payloadOff);

@@ -46,7 +46,7 @@ WifiAnalyzerPro is a Windows console application with a live web dashboard. It s
 ### 🔍 Threat Intelligence
 - **AlienVault OTX** — automatic lookup for unknown domains
 - **VirusTotal** — domain reputation
-- **IP reputation (off by default)** — scores the public addresses this computer connects to; other devices' traffic is never looked up
+- **IP reputation (off by default)** — scores the public addresses this computer connects to; other devices' traffic is never looked up. Alerts name the program and server; borderline hits at large cloud providers are marked low risk
 - **L1 memory cache** with 24 h TTL + rate limiter + in-flight deduplication
 - **Automatic containment** — optional router MAC block (`EnforcementMode`); own devices and the gateway are never blocked
 
@@ -320,6 +320,7 @@ WifiAnalyzerPro/
 ├── ChannelAnalyzer.cs       Interference scoring, band detection
 ├── ChannelLoadTracker.cs    BSS Load IE 11 tracking
 ├── ComplianceChecker.cs     PCI-DSS 4.0 + ISO 27001 rules
+├── ConnectionOwner.cs       Program behind a connection (Windows tables)
 ├── ConnectionWatcher.cs     Which own connections may be looked up
 ├── CsvHelper.cs             RFC-4180 CSV escaping
 ├── DeauthTracker.cs         Deauth storm + PMF cross-check
@@ -340,6 +341,7 @@ WifiAnalyzerPro/
 ├── ReportExporter.cs        HTML/CSS/JS/CSV/Prometheus/Compliance
 ├── RouterContainment.cs     Unifi/pfSense/OPNsense REST API
 ├── SecurityAlertDispatcher.cs Discord/Slack/Generic webhooks
+├── ServerNames.cs           IP → server name from DNS replies and TLS
 ├── ServiceBudget.cs         Per-service API limits
 ├── SignalChartRenderer.cs   ASCII charts (spectrum, ping, rhythm)
 ├── SignalStats.cs           Ring buffer + Welford online + EMA

@@ -82,15 +82,15 @@ namespace WifiAnalyzerPro.Tests
         public void NewTcpConnection_IsRecognisedFromSyn(byte flags, bool expected)
         {
             var tcp = new byte[20]; tcp[13] = flags;
-            Assert.Equal(expected, IpPacket.TryGetNewConnection(Ipv4(6, tcp), 14, out string ip));
-            Assert.Equal(expected ? "9.9.9.9" : null, ip);
+            Assert.Equal(expected, IpPacket.TryGetNewConnection(Ipv4(6, tcp), 14, Own, out var c));
+            Assert.Equal(expected ? "9.9.9.9" : null, c?.RemoteIp);
         }
 
         [Fact]
         public void QuicIsRecognised_OtherUdpIsNot()
         {
-            Assert.True(IpPacket.TryGetNewConnection(Ipv4(17, new byte[] { 200, 0, 1, 0xBB, 0, 8, 0, 0 }), 14, out _));
-            Assert.False(IpPacket.TryGetNewConnection(Ipv4(17, new byte[] { 200, 0, 0, 53, 0, 8, 0, 0 }), 14, out _));
+            Assert.True(IpPacket.TryGetNewConnection(Ipv4(17, new byte[] { 200, 0, 1, 0xBB, 0, 8, 0, 0 }), 14, Own, out _));
+            Assert.False(IpPacket.TryGetNewConnection(Ipv4(17, new byte[] { 200, 0, 0, 53, 0, 8, 0, 0 }), 14, Own, out _));
         }
 
         [Fact]
@@ -98,7 +98,7 @@ namespace WifiAnalyzerPro.Tests
         {
             var full = Ipv4(6, new byte[20]);
             for (int n = 0; n < full.Length; n++)
-                IpPacket.TryGetNewConnection(full.Take(n).ToArray(), 14, out _);
+                IpPacket.TryGetNewConnection(full.Take(n).ToArray(), 14, Own, out _);
         }
 
         [Fact]
