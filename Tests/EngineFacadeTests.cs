@@ -136,6 +136,22 @@ namespace WifiAnalyzerPro.Tests
             Assert.Empty(e.GetHistory(7, 1, false));
         }
 
+        /// <summary>Käsin tehdyt skannaukset peittivät oikeat hälytykset historiassa.</summary>
+        [Fact]
+        public void OldPortScans_AreHiddenFromHistory()
+        {
+            var (e, _) = Create();
+            e.Dispose();
+            using (var db = new WifiDatabase(Path.Combine(_dir, "wifi_data.db")))
+            {
+                db.AddIncident("PortScan", Client, "Skannaus: 0 avointa porttia", 1);
+                db.AddIncident("NewPort", Client, "Uudet portit", 2);
+                Assert.Single(db.GetRecentIncidents(category: "PortScan"));
+            }
+            var (again, _) = Create();
+            Assert.Equal("NewPort", Assert.Single(again.GetHistory(7, 1, true)).Category);
+        }
+
         [Fact]
         public void AdviceIsNotStoredInHistory()
         {
@@ -284,18 +300,6 @@ namespace WifiAnalyzerPro.Tests
         [InlineData("microsoft.com.huijaus.example", null)]
         public void MostSpecificDomainWins(string domain, string expected)
             => Assert.Equal(expected, new DpiAnalyzer().Analyze(domain).ServiceName);
-    }
-
-    public class SpeedMonitorTests
-    {
-        /// <summary>Nopeus näkyi vain puoli minuuttia viidestä, koska seuraava ping korvasi sen nollalla.</summary>
-        [Fact]
-        public void PingOnlyRound_KeepsLastMeasuredSpeed()
-        {
-            var s = SpeedMonitor.Display(new SpeedSample { PingMs = 6, ThroughputKBs = 0, Gateway = "192.168.1.1" }, 8400);
-            Assert.Equal(8400, s.ThroughputKBs, 0);
-            Assert.Equal(6, s.PingMs, 0);
-        }
     }
 
     public class DashboardButtonTests

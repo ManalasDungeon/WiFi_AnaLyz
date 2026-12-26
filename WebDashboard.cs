@@ -32,12 +32,15 @@ namespace WifiAnalyzerPro
         public Func<string, string, bool> OnRenameDevice { get; set; }
         /// <summary>(päivät, vähimmäisvakavuus, myös kuitatut)</summary>
         public Func<int, int, bool, List<IncidentRecord>> GetHistory { get; set; }
+        /// <summary>Käynnistää nopeusmittauksen. Palauttaa false, jos edellinen on kesken.</summary>
+        public Func<bool> OnSpeedTest { get; set; }
         public Action<long> OnResolveIncident { get; set; }
         public Action<long> OnResolveIncidentsUpTo { get; set; }
 
         /// <summary>Kytkee dashboardin toiminnot moottoriin.</summary>
-        public void ConnectTo(WifiAnalyzerEngine engine)
+        public void ConnectTo(WifiAnalyzerEngine engine, SpeedMonitor speed = null)
         {
+            OnSpeedTest            = speed == null ? null : speed.StartTest;
             OnConfigChanged        = engine.ApplyConfig;
             OnScanDevice           = (ip, mac) => engine.ScanDeviceAsync(ip, mac);
             OnTrustDevice          = (mac, trusted) => engine.TrustDevice(mac, trusted);
@@ -332,6 +335,7 @@ namespace WifiAnalyzerPro
                     case "/api/devices":     HandleDevices(ctx); break;
                     case "/api/trust":       HandleTrust(ctx);   break;
                     case "/api/pcap":        HandlePcap(ctx);    break;
+                    case "/api/speedtest":   HandleSpeedTest(ctx); break;
                     case "/api/device-name": HandleRename(ctx);  break;
                     case "/api/history":     HandleHistory(ctx); break;
                     case "/api/history/resolve": HandleResolve(ctx); break;
@@ -789,6 +793,14 @@ namespace WifiAnalyzerPro
             catch (JsonException) { }
             SendJson(ctx, "{\"error\":\"Virheellinen pyyntö\"}", 400);
             return null;
+        }
+
+        private void HandleSpeedTest(HttpListenerContext ctx)
+        {
+            if (ctx.Request.HttpMethod != "POST")
+            { ctx.Response.StatusCode = 405; ctx.Response.Close(); return; }
+            bool started = OnSpeedTest?.Invoke() == true;
+            SendJson(ctx, started ? "{\"status\":\"started\"}" : "{\"error\":\"Mittaus on jo käynnissä\"}", started ? 200 : 409);
         }
 
         private void HandleRename(HttpListenerContext ctx)

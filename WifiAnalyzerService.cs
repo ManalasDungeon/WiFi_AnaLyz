@@ -132,7 +132,7 @@ namespace WifiAnalyzerPro
                         () => engine.BuildDashboardData(
                                   engine.GetAnalysisSnapshot(),
                                   speedMonitor.GetLatest()));
-                    dashboard.ConnectTo(engine);
+                    dashboard.ConnectTo(engine, speedMonitor);
                     dashboard.Start();
                     AppLogger.Log($"[Service] Dashboard: http://localhost:{cfg.WebDashboardPort}");
                 }

@@ -111,6 +111,10 @@ namespace WifiAnalyzerPro
         public DateTime Time          { get; set; }
         public double   PingMs        { get; set; }
         public double   ThroughputKBs { get; set; }
+        public bool     IsTesting     { get; set; }
+        public DateTime? TestedAt     { get; set; }
+        public double   TestMegabytes { get; set; }
+        public string   TestError     { get; set; }
         public string   Gateway       { get; set; }
     }
 

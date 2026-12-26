@@ -133,7 +133,7 @@ namespace WifiAnalyzerPro
             if (!active.Any(c => c.CoversEncrypted))
                 spots.Add("Salattu liikenne: WPA2/3-suojattu sisältö ei näy");
             if (!active.Any(c => c.CoversProcessContext))
-                spots.Add("Prosessikonteksti: liikennöivää ohjelmaa ei tunnisteta");
+                spots.Add("Prosessikonteksti: ohjelma näkyy vain uhkahälytyksissä, ei liikennehavainnoissa");
             if (!active.Any(c => c.CoversDhcp))
                 spots.Add("DHCP: rogue DHCP -tunnistus ei toimi");
             return spots;

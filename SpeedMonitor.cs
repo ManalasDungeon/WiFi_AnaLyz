@@ -15,77 +15,77 @@ namespace WifiAnalyzerPro
         private volatile SpeedSample                  _latestSample;
         private Task                                  _task;
 
-        private static readonly HttpClient _httpClient =
-            new() { Timeout = TimeSpan.FromSeconds(35) };
+        private const int    MaxSamples        = 60;
+        private const int    PingIntervalSec   = 30;
+        // Aiempi oletus: 1 Mt on nopealla yhteydellä liian pieni, mittaus ehtii loppua ennen täyttä vauhtia
+        private const string OldDefaultUrl     = "http://speedtest.tele2.net/1MB.zip";
+        private const string DefaultUrl        = "http://speedtest.tele2.net/100MB.zip";
 
-        private const int MaxSamples = 60;
-        private string _testUrl      = "http://speedtest.tele2.net/1MB.zip";
-        private int    _intervalSec  = 30;
-        private int    _dlEveryTick  = 10;   // nopeustesti joka 10. ping-kierros
+        private readonly SpeedTester     _tester;
+        private string                   _testUrl = DefaultUrl;
+        private volatile SpeedTestResult _result;
+        private int                      _testing;
+
+        public SpeedMonitor() : this(new SpeedTester()) { }
+        internal SpeedMonitor(SpeedTester tester) => _tester = tester;
 
         public string Status => _status;
 
         public void Start(string gatewayIp, WifiConfig cfg)
         {
-            if (cfg != null)
-            {
-                if (!string.IsNullOrWhiteSpace(cfg.SpeedTestUrl)) _testUrl = cfg.SpeedTestUrl;
-
-                // Ping-kiertosväli pysyy vakiona 30 s.
-                // _dlEveryTick lasketaan niin että DL-testi ajautuu halutulla välillä:
-                //   kokonaisaika = _intervalSec * _dlEveryTick = 30 * (minutes * 2) = minutes * 60
-                // Aiempi bugi: _intervalSec = minutes*60/10 → kokonaisaika = 12*minutes² sekuntia
-                _intervalSec  = 30;
-                _dlEveryTick  = Math.Max(2, cfg.SpeedTestIntervalMinutes * 2);
-            }
+            string url = cfg?.SpeedTestUrl;
+            if (!string.IsNullOrWhiteSpace(url) && url != OldDefaultUrl) _testUrl = url;
             _task = Task.Run(() => MeasureLoopAsync(gatewayIp, _cts.Token));
+        }
+
+        /// <summary>
+        /// Käynnistää nopeusmittauksen taustalla. Palauttaa false, jos edellinen on kesken.
+        /// Mittaus tehdään vain pyynnöstä, koska se käyttää nopealla yhteydellä satoja megatavuja.
+        /// </summary>
+        public bool StartTest()
+        {
+            if (Interlocked.Exchange(ref _testing, 1) != 0) return false;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var r = await _tester.RunAsync(_testUrl, _cts.Token).ConfigureAwait(false);
+                    _result = r;
+                    AppLogger.Log(r.Error == null
+                        ? $"[Speed] Lataus {r.Mbps:F0} Mbit/s, dataa {r.MegabytesUsed:F0} Mt"
+                        : $"[Speed] Mittaus epäonnistui: {r.Error}");
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"[Speed] {ex.Message}");
+                    _result = new SpeedTestResult(0, 0, DateTime.Now, ex.Message);
+                }
+                finally { Volatile.Write(ref _testing, 0); }
+            });
+            return true;
         }
 
         private async Task MeasureLoopAsync(string gateway, CancellationToken ct)
         {
-            int tick = _dlEveryTick - 1; // ensimmäinen mittaus puolen minuutin kuluttua käynnistyksestä
-            double lastThroughput = 0;
             while (!ct.IsCancellationRequested)
             {
                 try
                 {
                     double pingMs = await MeasurePingAsync(gateway, ct).ConfigureAwait(false);
                     _status = $"Ping {gateway}: {(pingMs < 0 ? "aikakatkaisu" : $"{pingMs:F0} ms")}";
-
-                    double throughput = 0;
-                    if (tick % _dlEveryTick == 0)
-                    {
-                        _status    = "Nopeusmittaus käynnissä...";
-                        throughput = await MeasureThroughputAsync(_testUrl, ct).ConfigureAwait(false);
-                        lastThroughput = throughput;
-                        _status    = $"Ping {gateway}: {pingMs:F0} ms | DL: {throughput:F0} KB/s";
-                    }
-
-                    var sample = new SpeedSample
-                        { Time = DateTime.Now, PingMs = pingMs, ThroughputKBs = throughput, Gateway = gateway };
+                    var sample = new SpeedSample { Time = DateTime.Now, PingMs = pingMs, Gateway = gateway };
                     _samples.Enqueue(sample);
-                    _latestSample = Display(sample, lastThroughput);
-
-                    // KORJAUS: ConcurrentQueue.Count on O(n); aiempi `while (_samples.Count > MaxSamples)`
-                    // teki O(n²) työn per push. Snapshottaa kerran ja dequeue ylimäärä.
-                    int excess = _samples.Count - MaxSamples;
-                    for (int i = 0; i < excess; i++)
-                        if (!_samples.TryDequeue(out _)) break;
+                    _latestSample = sample;
+                    while (_samples.Count > MaxSamples) _samples.TryDequeue(out _);
                 }
                 catch (OperationCanceledException) { break; }
                 catch (Exception ex) { AppLogger.Log($"[Speed] Loop: {ex.Message}"); }
 
-                tick++;
-                try { await Task.Delay(TimeSpan.FromSeconds(_intervalSec), ct).ConfigureAwait(false); }
+                try { await Task.Delay(TimeSpan.FromSeconds(PingIntervalSec), ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
             }
         }
-
-        /// <summary>Pingataan useammin kuin mitataan nopeutta, joten näytetään viimeisin mitattu nopeus.</summary>
-        internal static SpeedSample Display(SpeedSample sample, double lastThroughput) => new()
-        {
-            Time = sample.Time, PingMs = sample.PingMs, Gateway = sample.Gateway, ThroughputKBs = lastThroughput
-        };
 
         private static async Task<double> MeasurePingAsync(string host, CancellationToken ct)
         {
@@ -102,43 +102,19 @@ namespace WifiAnalyzerPro
             catch { return -1; }
         }
 
-        /// <summary>
-        /// KORJAUS: streaming-luku — ei puskuroida koko tiedostoa muistiin.
-        /// Lataus-ajan mittaus alkaa vastauksen alusta, ei pyynnön lähetyksestä,
-        /// mikä antaa tarkemman throughput-arvon hitaalla yhteydellä.
-        /// </summary>
-        private static async Task<double> MeasureThroughputAsync(string testUrl, CancellationToken ct)
+        /// <summary>Viimeisin ping ja nopeusmittaus, tai null ennen ensimmäistäkin.</summary>
+        public SpeedSample GetLatest()
         {
-            try
+            var ping = _latestSample; var r = _result;
+            bool testing = Volatile.Read(ref _testing) != 0;
+            if (ping == null && r == null && !testing) return null;
+            return new SpeedSample
             {
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                linked.CancelAfter(TimeSpan.FromSeconds(30));
-
-                using var response = await _httpClient
-                    .GetAsync(testUrl, HttpCompletionOption.ResponseHeadersRead, linked.Token)
-                    .ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
-
-                // KORJAUS: parametriton ReadAsStreamAsync + byte[]-ReadAsync —
-                // toimii .NET Framework 4.5+:lla ja kaikilla .NET Core / .NET 5+ -versioilla.
-                // CancellationToken vaikuttaa silti varsinaisiin ReadAsync-kutsuihin.
-                using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-                var buf  = new byte[8192];
-                long total = 0;
-                var sw   = System.Diagnostics.Stopwatch.StartNew();
-                int read;
-                while ((read = await stream.ReadAsync(buf, 0, buf.Length, linked.Token).ConfigureAwait(false)) > 0)
-                    total += read;
-                sw.Stop();
-
-                if (total == 0 || sw.ElapsedMilliseconds == 0) return 0;
-                return (total / 1024.0) / (sw.ElapsedMilliseconds / 1000.0);
-            }
-            catch (OperationCanceledException) { return 0; }
-            catch (Exception ex) { AppLogger.Log($"[Speed] Throughput: {ex.Message}"); return 0; }
+                Time = ping?.Time ?? DateTime.Now, PingMs = ping?.PingMs ?? -1, Gateway = ping?.Gateway,
+                ThroughputKBs = (r?.Mbps ?? 0) * 1e6 / 8 / 1024,
+                IsTesting = testing, TestedAt = r?.Time, TestMegabytes = r?.MegabytesUsed ?? 0, TestError = r?.Error
+            };
         }
-
-        public SpeedSample GetLatest() => _latestSample;
         public IEnumerable<SpeedSample> GetSamples() => _samples;
 
         /// <summary>

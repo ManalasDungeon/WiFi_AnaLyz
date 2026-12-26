@@ -350,7 +350,8 @@ WifiAnalyzerPro/
 ├── ServiceBudget.cs         Per-service API limits
 ├── SignalChartRenderer.cs   ASCII charts (spectrum, ping, rhythm)
 ├── SignalStats.cs           Ring buffer + Welford online + EMA
-├── SpeedMonitor.cs          Ping + streaming throughput test
+├── SpeedMonitor.cs          Ping to the router, latest speed test
+├── SpeedTester.cs           Multi-stream download test, run on request
 ├── ThreatDetectionHub.cs    Sensor events → detectors → alerts
 ├── ThreatIntelClient.cs     OTX, AbuseIPDB, VirusTotal, IPinfo, RIPEstat + cache
 ├── ThreatSummary.cs         Attack level and Evil Twin panel data

@@ -36,6 +36,8 @@ namespace WifiAnalyzerPro
         private readonly CancellationTokenSource _cts = new();
         private int _stopOnce    = 0;
         private int _disposeOnce = 0;
+        private volatile HashSet<string> _ownMacs = new();
+        private DateTime _ownMacsRead  = DateTime.MinValue;
         private DateTime _lastJsonSave = DateTime.MinValue;
         private DateTime _lastLtePurge = DateTime.MinValue;
 
@@ -285,7 +287,16 @@ namespace WifiAnalyzerPro
         }
 
         public List<BaselineDevice> GetBaselineDevices()
-            => _db?.GetAllDevices() ?? new List<BaselineDevice>();
+        {
+            var devices = _db?.GetAllDevices() ?? new List<BaselineDevice>();
+            if (DateTime.UtcNow - _ownMacsRead > TimeSpan.FromMinutes(1))
+            {
+                _ownMacs     = new HashSet<string>(NetworkInfo.GetOwnMacs(), StringComparer.OrdinalIgnoreCase);
+                _ownMacsRead = DateTime.UtcNow;
+            }
+            foreach (var d in devices) d.IsThisComputer = _ownMacs.Contains(d.MacAddress);
+            return devices;
+        }
 
         public void TrustDevice(string mac, bool trusted = true)
         {
@@ -326,9 +337,6 @@ namespace WifiAnalyzerPro
             {
                 string json = System.Text.Json.JsonSerializer.Serialize(result.OpenPorts);
                 _db.UpdatePorts(result.MacAddress, json);
-                _db.AddIncident("PortScan", result.MacAddress,
-                    $"Skannaus: {result.OpenPorts.Count} avointa porttia — " +
-                    PortScanner.FormatPorts(result.OpenPorts), 1);
             }
             // Uudet portit → hälytys
             if (result.NewPorts.Any())

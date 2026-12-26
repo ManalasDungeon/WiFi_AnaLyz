@@ -57,8 +57,7 @@ namespace WifiAnalyzerPro
         public bool   EnableLongTermExport       { get; set; } = true;
 
         // ── Nopeusmittaus ─────────────────────────────────────────
-        public string SpeedTestUrl               { get; set; } = "http://speedtest.tele2.net/1MB.zip";
-        public int    SpeedTestIntervalMinutes   { get; set; } = 5;
+        public string SpeedTestUrl               { get; set; } = "http://speedtest.tele2.net/100MB.zip";
 
         // ── Web-dashboard ─────────────────────────────────────────
         /// <summary>HTTP-portti paikalliselle dashboardille. 0 = pois käytöstä.</summary>

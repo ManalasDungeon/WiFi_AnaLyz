@@ -351,7 +351,8 @@ WifiAnalyzerPro/
 ├── ServiceBudget.cs         Palvelukohtaiset API-rajat
 ├── SignalChartRenderer.cs   ASCII-kaaviot (spektri, ping, rytmi)
 ├── SignalStats.cs           Ring buffer + Welford + EMA
-├── SpeedMonitor.cs          Ping + streaming-latausnopeus
+├── SpeedMonitor.cs          Ping reitittimeen, viimeisin nopeusmittaus
+├── SpeedTester.cs           Usean latauksen nopeusmittaus pyynnöstä
 ├── ThreatDetectionHub.cs    Sensorit → tunnistimet → hälytykset
 ├── ThreatIntelClient.cs     OTX, AbuseIPDB, VirusTotal, IPinfo, RIPEstat + välimuisti
 ├── ThreatSummary.cs         Hyökkäystaso ja Evil Twin -paneelin tiedot
