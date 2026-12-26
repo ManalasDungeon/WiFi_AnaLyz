@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using Microsoft.Data.Sqlite;
 
 namespace WifiAnalyzerPro
@@ -32,7 +33,7 @@ namespace WifiAnalyzerPro
         public int      SeenCount       { get; set; }
         public bool     Trusted         { get; set; }   // käyttäjän hyväksymä
         public string   OpenPorts       { get; set; }   // JSON: [80,443,22]
-        public string   Notes           { get; set; }
+        public string   Name            { get; set; }   // käyttäjän antama nimi (sarake notes)
     }
 
     /// <summary>
@@ -133,7 +134,8 @@ namespace WifiAnalyzerPro
 
         /// <summary>Hakee viimeisimmät N incidentiä, uusimmat ensin.</summary>
         public List<IncidentRecord> GetRecentIncidents(int limit = 100,
-            string category = null, string mac = null)
+            string category = null, string mac = null,
+            int days = 0, int minSeverity = 0, bool includeResolved = true)
         {
             var result = new List<IncidentRecord>();
             lock (_lock)
@@ -142,6 +144,13 @@ namespace WifiAnalyzerPro
                 string where = "WHERE 1=1";
                 if (category != null) { where += " AND category=$cat"; cmd.Parameters.AddWithValue("$cat", category); }
                 if (mac      != null) { where += " AND mac=$mac";      cmd.Parameters.AddWithValue("$mac", mac); }
+                if (days > 0)
+                {
+                    where += " AND time >= $since";
+                    cmd.Parameters.AddWithValue("$since", DateTime.Now.AddDays(-days).ToString("o"));
+                }
+                if (minSeverity > 1)  { where += " AND severity >= $sev"; cmd.Parameters.AddWithValue("$sev", minSeverity); }
+                if (!includeResolved) where += " AND resolved=0";
                 cmd.CommandText = $@"
                     SELECT id,time,category,mac,detail,severity,resolved
                     FROM incidents {where}
@@ -172,6 +181,18 @@ namespace WifiAnalyzerPro
                 using var cmd = _conn.CreateCommand();
                 cmd.CommandText = "UPDATE incidents SET resolved=1 WHERE id=$id";
                 cmd.Parameters.AddWithValue("$id", id);
+                cmd.ExecuteNonQuery();
+            }
+        }
+
+        /// <summary>Merkitsee kaikki tähän asti näkyneet kuitatuiksi. Myöhemmin tulleet jäävät avoimiksi.</summary>
+        public void ResolveIncidentsUpTo(long lastId)
+        {
+            lock (_lock)
+            {
+                using var cmd = _conn.CreateCommand();
+                cmd.CommandText = "UPDATE incidents SET resolved=1 WHERE id<=$id AND resolved=0";
+                cmd.Parameters.AddWithValue("$id", lastId);
                 cmd.ExecuteNonQuery();
             }
         }
@@ -295,6 +316,21 @@ namespace WifiAnalyzerPro
             }
         }
 
+        /// <summary>Antaa laitteelle oman nimen. Tyhjä nimi poistaa sen.</summary>
+        public bool RenameDevice(string mac, string name)
+        {
+            var clean = new string((name ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
+            if (clean.Length > 60) clean = clean[..60].TrimEnd();
+            lock (_lock)
+            {
+                using var cmd = _conn.CreateCommand();
+                cmd.CommandText = "UPDATE devices SET notes=NULLIF($n,'') WHERE mac=$mac";
+                cmd.Parameters.AddWithValue("$n",   clean);
+                cmd.Parameters.AddWithValue("$mac", mac ?? "");
+                return cmd.ExecuteNonQuery() > 0;
+            }
+        }
+
         /// <summary>Päivittää laitteen avoimet portit (JSON-lista).</summary>
         public void UpdatePorts(string mac, string portsJson)
         {
@@ -356,7 +392,7 @@ namespace WifiAnalyzerPro
             SeenCount  = r.GetInt32(7),
             Trusted    = r.GetInt32(8) != 0,
             OpenPorts  = r.IsDBNull(9)  ? null : r.GetString(9),
-            Notes      = r.IsDBNull(10) ? null : r.GetString(10),
+            Name       = r.IsDBNull(10) ? null : r.GetString(10),
         };
 
         public void Dispose()

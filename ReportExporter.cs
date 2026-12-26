@@ -344,6 +344,18 @@ namespace WifiAnalyzerPro
             sb.AppendLine("  <div id='alert-list'></div>");
             sb.AppendLine("</section>");
 
+            // Hälytyshistoria tietokannasta — säilyy uudelleenkäynnistyksen yli
+            sb.AppendLine("<section id='history-section' class='card' hidden>");
+            sb.AppendLine("  <div class='hist-head'><h2>&#128340; H&auml;lytyshistoria <span id='hist-count'></span></h2>");
+            sb.AppendLine("    <div class='hist-tools'>");
+            sb.AppendLine("      <select id='hist-days' aria-label='Ajanjakso' onchange='loadHistory()'><option value='1'>24 tuntia</option><option value='7' selected>7 p&auml;iv&auml;&auml;</option><option value='30'>30 p&auml;iv&auml;&auml;</option><option value='90'>90 p&auml;iv&auml;&auml;</option></select>");
+            sb.AppendLine("      <select id='hist-sev' aria-label='Vakavuus' onchange='loadHistory()'><option value='1'>Kaikki</option><option value='2'>Varoitukset ja vakavat</option><option value='3'>Vain vakavat</option></select>");
+            sb.AppendLine("      <label><input type='checkbox' id='hist-resolved' onchange='loadHistory()'/> My&ouml;s kuitatut</label>");
+            sb.AppendLine("      <button class='dev-btn trust' id='hist-all' onclick='resolveAll()'>Kuittaa kaikki</button>");
+            sb.AppendLine("    </div></div>");
+            sb.AppendLine("  <div id='hist-list'></div>");
+            sb.AppendLine("</section>");
+
             // ── Hyökkäysbanneri (piilotettu kun level=0) ──────────────
             sb.AppendLine("<div id='attack-banner' class='attack-banner hidden'>");
             sb.AppendLine("  <div class='attack-icon' id='attack-icon'>&#9888;</div>");
@@ -666,6 +678,16 @@ body.light .card{box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .dev-table .untrusted{color:#f87171}
 .dev-btn{padding:3px 10px;border-radius:4px;border:none;cursor:pointer;
   font-size:.78em;font-weight:600;margin:0 2px}
+.dev-btn.name{background:transparent;color:var(--muted);padding:3px 6px}
+.dev-btn.name:hover{color:var(--accent)}
+.hist-head{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-bottom:8px}
+.hist-head h2{margin:0}
+.hist-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:.82em}
+.hist-tools select{background:var(--bg);color:inherit;border:1px solid var(--border);border-radius:6px;padding:4px 8px}
+#hist-list{max-height:380px;overflow:auto}
+#hist-list td{vertical-align:top}
+#hist-list tr.done{opacity:.5}
+.sev1{color:var(--accent)}.sev2{color:var(--warn)}.sev3{color:var(--error);font-weight:700}
 .dev-btn.scan{background:#1d4ed8;color:#fff}
 .dev-btn.scan:hover{background:#2563eb}
 .dev-btn.trust{background:#065f46;color:#34d399}
@@ -1017,7 +1039,7 @@ function renderAlerts(list){
     return '<div class=\'alert-row t'+enc(a.Type||'')+'\'>'+
       '<span class=\'alert-ts\'>'+t+'</span>'+
       '<span class=\'alert-type\'>'+enc(a.Type||'')+'</span>'+
-      '<span>'+enc(a.Bssid||'')+(a.Bssid?' \u2014 ':'')+enc(a.Message||'')+'</span></div>';
+      '<span>'+(a.Bssid&&a.Bssid!=='-'?devLabel(a.Bssid)+' \u2014 ':'')+enc(a.Message||'')+'</span></div>';
   }).join('');
 }
 function checkNew(list){
@@ -1348,7 +1370,24 @@ function closeSettings(){
 }
 
 // ── Laiterekisteri ─────────────────────────────────────────
+var devNames={};
+// Laitteen oma nimi MAC-osoitteen tilalla, osoite n\u00e4kyy viem\u00e4ll\u00e4 hiiri p\u00e4\u00e4lle
+function devLabel(mac){
+  var n=devNames[(mac||'').toUpperCase()];
+  return n?'<b title=""'+enc(mac)+'"">'+enc(n)+'</b>':enc(mac||'');
+}
+function reloadDevices(){return fetch('/api/devices').then(function(r){return r.json();}).then(renderDevices);}
+function renameDevice(mac){
+  var name=prompt('Laitteen '+mac+' nimi (tyhj\u00e4 poistaa nimen):',devNames[mac.toUpperCase()]||'');
+  if(name===null)return;
+  fetch('/api/device-name',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mac:mac,name:name})})
+  .then(function(r){if(!r.ok)throw new Error(r.status);return reloadDevices();})
+  .then(function(){renderAlerts(alerts.slice().reverse());loadHistory();})
+  .catch(function(e){alert('Nimen tallennus ei onnistunut: '+e.message);});
+}
 function renderDevices(devices){
+  devNames={};
+  (devices||[]).forEach(function(d){if(d.Name)devNames[(d.MacAddress||'').toUpperCase()]=d.Name;});
   var wrap=ge('devices-table-wrap');
   if(!wrap||!devices||!devices.length){
     if(wrap) wrap.innerHTML='<p style=""opacity:.5"">Ei laitteita rekister\u00f6ity.</p>';
@@ -1368,7 +1407,8 @@ function renderDevices(devices){
     html+='<tr>'
       +'<td style=""font-family:monospace"">'+mac+'</td>'
       +'<td>'+enc(vendorName(d))+'</td>'
-      +'<td>'+enc(d.Hostname||'-')+'</td>'
+      +'<td>'+(d.Name?'<b>'+enc(d.Name)+'</b>'+(d.Hostname?' <span class=""muted"">'+enc(d.Hostname)+'</span>':''):enc(d.Hostname||'-'))
+      +'<button class=""dev-btn name"" title=""Nime\u00e4 laite"" aria-label=""Nime\u00e4 laite '+mac+'"" onclick=""renameDevice(\''+mac+'\')"">&#9998;</button></td>'
       +'<td>'+ip+'</td>'
       +'<td style=""white-space:nowrap"">'+enc(lastSeen)+'</td>'
       +'<td class=""ports"">'+enc(ports)+'</td>'
@@ -1403,8 +1443,43 @@ function scanDevice(ip,mac){
 function trustDevice(mac,trusted){
   fetch('/api/trust',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({mac:mac,trusted:trusted?'true':'false'})})
-  .then(function(){fetch('/api/devices').then(function(r){return r.json();}).then(renderDevices);});
+  .then(reloadDevices);
 }
+
+// ── H\u00e4lytyshistoria ───────────────────────────────────────
+var histLatest=null,histMax=0;
+var typeNames={EvilTwin:'V\u00e4\u00e4rennetty verkko',DeauthBroadcast:'Deauth-hy\u00f6kk\u00e4ys',DeauthStorm:'Deauth-myrsky',ArpPoisoning:'ARP-myrkytys',
+  RogueDhcp:'Vieras DHCP-palvelin',RogueRA:'Vieras IPv6-reititin',RogueDHCPv6:'Vieras DHCPv6-palvelin',CorrelatedThreat:'Yhdistetty uhka',
+  EapolAttack:'K\u00e4ttelyhy\u00f6kk\u00e4ys',DnsTunnel:'DNS-tunneli',Beaconing:'S\u00e4\u00e4nn\u00f6llinen yhteydenotto',CaptivePortal:'Kirjautumisportaali',
+  ThreatIntel:'Uhkatiedustelu',ThreatIntelLow:'Uhkatiedustelu, matala riski',NewDevice:'Uusi laite',NewAP:'Uusi tukiasema',NewPort:'Uusi avoin portti',
+  PortScan:'Porttiskannaus',CaptureLost:'Valvonta poikki',CaptureRestored:'Valvonta palautui',JA3Malware:'Haittaohjelman sormenj\u00e4lki'};
+function loadHistory(){
+  var url='/api/history?days='+ge('hist-days').value+'&severity='+ge('hist-sev').value+'&resolved='+(ge('hist-resolved').checked?1:0);
+  return fetch(url).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(renderHistory)
+  .catch(function(e){ge('hist-list').innerHTML='<div class=""sec-row muted"">Historiaa ei saatu ladattua ('+enc(e.message)+')</div>';});
+}
+function renderHistory(list){
+  ge('history-section').hidden=false;
+  ge('hist-count').textContent='('+(list.length>=200?'200 uusinta':list.length)+')';
+  var open=list.filter(function(i){return !i.Resolved;});
+  histMax=open.reduce(function(m,i){return Math.max(m,i.Id);},0);
+  ge('hist-all').hidden=!open.length;
+  if(!list.length){ge('hist-list').innerHTML='<div class=""sec-row muted"">Ei h\u00e4lytyksi\u00e4 valitulla ajalla</div>';return;}
+  ge('hist-list').innerHTML='<table class=""dev-table""><thead><tr><th>Aika</th><th>Vakavuus</th><th>Tyyppi</th><th>Laite</th><th>Kuvaus</th><th></th></tr></thead><tbody>'+
+  list.map(function(i){
+    return '<tr'+(i.Resolved?' class=""done""':'')+'><td style=""white-space:nowrap"">'+new Date(i.Time).toLocaleString('fi-FI',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})+'</td>'
+      +'<td class=""sev'+(i.Severity|0)+'"">'+(i.Severity>=3?'Vakava':i.Severity===2?'Varoitus':'Tiedoksi')+'</td>'
+      +'<td>'+enc(typeNames[i.Category]||i.Category)+'</td><td>'+(i.MacAddress&&i.MacAddress!=='-'?devLabel(i.MacAddress):'')+'</td><td>'+enc(i.Detail||'')+'</td>'
+      +'<td>'+(i.Resolved?'\u2713':'<button class=""dev-btn trust"" onclick=""resolveIncident('+(i.Id|0)+')"">Kuittaa</button>')+'</td></tr>';
+  }).join('')+'</tbody></table>';
+}
+function postResolve(body){
+  fetch('/api/history/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  .then(function(r){if(!r.ok)throw new Error(r.status);return loadHistory();})
+  .catch(function(e){alert('Kuittaus ei onnistunut: '+e.message);});
+}
+function resolveIncident(id){postResolve({id:String(id)});}
+function resolveAll(){if(histMax&&confirm('Kuitataanko kaikki avoimet h\u00e4lytykset, my\u00f6s ne joita suodatin ei n\u00e4yt\u00e4?'))postResolve({upTo:String(histMax)});}
 
 function startPcap(){
   var btn=ge('pcap-btn');
@@ -1612,9 +1687,12 @@ function connect(){
       try{
         var d=JSON.parse(e.data);
         state=d;render(d);
-        if(d.RecentAlerts){alerts=d.RecentAlerts;renderAlerts(d.RecentAlerts.slice().reverse());}
         updateCoverage(d);
         if(d.BaselineDevices) renderDevices(d.BaselineDevices);
+        if(d.RecentAlerts){alerts=d.RecentAlerts;renderAlerts(d.RecentAlerts.slice().reverse());}
+        // Historia haetaan vasta, kun uusin tapahtuma vaihtuu
+        var top=(d.RecentIncidents||[])[0],topId=top?top.Id:0;
+        if(topId!==histLatest){histLatest=topId;loadHistory();}
         setConn('live');
       }catch(err){console.warn('SSE parse:',err);}
     };
@@ -1638,7 +1716,7 @@ renderAlerts(alerts.slice().reverse());
 if(location.protocol==='http:'||location.protocol==='https:')connect();
 else{setConn('offline');ge('conn-label').textContent='Staattinen tiedosto';}
 // HTML:n onclick-käsittelijät näkevät vain globaalit funktiot
-Object.assign(window,{toggleTheme,openSettings,closeSettings,saveSettings,openModal,closeModal,startPcap,scanDevice,trustDevice});
+Object.assign(window,{toggleTheme,openSettings,closeSettings,saveSettings,openModal,closeModal,startPcap,scanDevice,trustDevice,renameDevice,loadHistory,resolveIncident,resolveAll});
 })();
 ");
             return sb.ToString();

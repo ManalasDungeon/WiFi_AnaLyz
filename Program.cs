@@ -109,6 +109,7 @@ namespace WifiAnalyzerPro
                 directory:        logDir,
                 baseName:         "wifi_analyzer",
                 retentionDays:    7));
+            CrashLog.Install();
 
             using var engine         = new WifiAnalyzerEngine(cfg);
             using var passiveScanner = new PassiveChannelScanner();
@@ -119,11 +120,7 @@ namespace WifiAnalyzerPro
             // tuoretta dataa eikä aina viimeistä Push()-kutsun snapshotia.
             using var webDashboard   = new WebDashboard(cfg,
                 () => engine.BuildDashboardData(engine.GetAnalysisSnapshot(), speedMonitor.GetLatest()));
-            // Konfiguraatiopaneeli: kun käyttäjä tallentaa selaimen kautta → engine päivittyy
-            webDashboard.OnConfigChanged = newCfg => engine.ApplyConfig(newCfg);
-            webDashboard.OnScanDevice    = (ip, mac) => engine.ScanDeviceAsync(ip, mac);
-            webDashboard.OnTrustDevice   = (mac, trusted) => engine.TrustDevice(mac, trusted);
-            webDashboard.OnStartPcap     = reason => engine.StartManualPcap(reason);
+            webDashboard.ConnectTo(engine);
 
             string   lastMsg      = "";
             DateTime lastMsgUntil = DateTime.MinValue;
@@ -227,8 +224,7 @@ namespace WifiAnalyzerPro
                 }
 
                 // Kytkee kaikki sensorien tapahtumat engineen
-                passiveScanner.LinkType        = engine.CaptureLinkType;
-                passiveScanner.CaptureActive = engine.IsCapturing;
+                passiveScanner.Follow(engine);
                 passiveScanner.AnalyzeEthernet = !cfg.EnableHostSensor;
                 engine.AttachSensorEvents(sensorMgr);
 
@@ -291,405 +287,417 @@ namespace WifiAnalyzerPro
                 }) { IsBackground = true, Name = "Spinner" };
                 spinThread.Start();
 
+                var guard = new LoopGuard();
                 while (_keepRunning)
                 {
-                    engine.Update();
-                    var allAps     = engine.GetAnalysisSnapshot();
-                    var results    = allAps; // näkymä: suodatin ja lajittelu eivät vaikuta tallennukseen
-                    var alertsSnap = engine.GetAlerts();
-                    engine.RunPeriodicSideEffects(allAps);
-
-                    if (!string.IsNullOrEmpty(_ui.SsidFilter))
-                        results = results.Where(a =>
-                            (a.Ssid ?? "").IndexOf(_ui.SsidFilter, StringComparison.OrdinalIgnoreCase) >= 0
-                        ).ToList();
-
-                    // Tab-lajittelu (Score-järjestys on jo GetAnalysisSnapshot():n oletus)
-                    results = _ui.Sort switch
+                    // Yhden kierroksen virhe ei saa lopettaa ohjelmaa
+                    try
                     {
-                        SortMode.Rssi     => results.OrderByDescending(a => a.Rssi).ToList(),
-                        SortMode.Channel  => results.OrderBy(a => a.Channel).ToList(),
-                        SortMode.Ssid     => results.OrderBy(a => a.Ssid ?? "",
-                                                StringComparer.OrdinalIgnoreCase).ToList(),
-                        SortMode.Security => results.OrderBy(a => SecLevel(a.Security)).ToList(),
-                        _                 => results  // Score — jo järjestetty
-                    };
+                        engine.Update();
+                        var allAps     = engine.GetAnalysisSnapshot();
+                        var results    = allAps; // näkymä: suodatin ja lajittelu eivät vaikuta tallennukseen
+                        var alertsSnap = engine.GetAlerts();
+                        guard.Run("Ajastetut työt", () => engine.RunPeriodicSideEffects(allAps));
 
-                    if (_ui.SelectedIndex >= results.Count)
-                        _ui.SelectedIndex = Math.Max(0, results.Count - 1);
+                        if (!string.IsNullOrEmpty(_ui.SsidFilter))
+                            results = results.Where(a =>
+                                (a.Ssid ?? "").IndexOf(_ui.SsidFilter, StringComparison.OrdinalIgnoreCase) >= 0
+                            ).ToList();
 
-                    engine.SaveJsonReportThrottled(allAps, alertsSnap);
-
-                    // Push dashboard update
-                    webDashboard.Push(engine.BuildDashboardData(allAps, speedMonitor.GetLatest()));
-
-                    // ── UI-piirto ── (KORJAUS: ei sisäkkäistä lukkoa, ei Thread.Sleep lukolla)
-                    lock (_consoleLock)
-                    {
-                        _frameW = Math.Max(40, Console.WindowWidth - 1);
-
-                        if (Console.WindowWidth != _lastWinW || Console.WindowHeight != _lastWinH)
+                        // Tab-lajittelu (Score-järjestys on jo GetAnalysisSnapshot():n oletus)
+                        results = _ui.Sort switch
                         {
-                            _lastWinW = Console.WindowWidth; _lastWinH = Console.WindowHeight;
-                            Console.Clear();
-                            WriteAt(0, rowHeader, _tableHeader);
-                            WriteAt(0, rowSep, new string('─', Math.Min(_frameW, 120)));
-                        }
+                            SortMode.Rssi     => results.OrderByDescending(a => a.Rssi).ToList(),
+                            SortMode.Channel  => results.OrderBy(a => a.Channel).ToList(),
+                            SortMode.Ssid     => results.OrderBy(a => a.Ssid ?? "",
+                                                    StringComparer.OrdinalIgnoreCase).ToList(),
+                            SortMode.Security => results.OrderBy(a => SecLevel(a.Security)).ToList(),
+                            _                 => results  // Score — jo järjestetty
+                        };
 
-                        try { Console.CursorVisible = false; } catch { }
+                        if (_ui.SelectedIndex >= results.Count)
+                            _ui.SelectedIndex = Math.Max(0, results.Count - 1);
 
-                        WriteAt(0, rowOui, engine.GetOuiStatusLine());
-                        WriteAt(0, rowCh,  $"{engine.GetBestChannelLine()}  |  Passiv: {passiveScanner.Status}  |  Nopeus: {speedMonitor.Status}  |  Web: {webDashboard.Status}");
+                        guard.Run("Raportti", () => engine.SaveJsonReportThrottled(allAps, alertsSnap));
 
-                        string cmdLine = _ui.FilterMode
-                            ? $"SUODATIN: [{_ui.SsidFilter}]  Esc=peruuta"
-                            : $"[S]Scan [R]Reset [E]Vie [C]Compliance [D]ARP [F]Suodatin [A]Hälytykset [X]Spektri [Tab]Lajittelu:{_ui.SortLabel} [Enter]Tiedot [Q]QR [Esc]Takaisin";
-                        if (DateTime.Now < lastMsgUntil && !string.IsNullOrWhiteSpace(lastMsg))
-                            cmdLine += "  » " + lastMsg;
-                        WriteAt(0, rowCmd, cmdLine);
+                        // Push dashboard update
+                        guard.Run("Dashboard", () => webDashboard.Push(engine.BuildDashboardData(allAps, speedMonitor.GetLatest())));
 
-                        // Hälytykset (3 viimeistä)
-                        if (alertsSnap.Count > 0 && !_ui.AlertView)
+                        // ── UI-piirto ── (KORJAUS: ei sisäkkäistä lukkoa, ei Thread.Sleep lukolla)
+                        lock (_consoleLock)
                         {
-                            WriteAt(0, rowAlerts, $"⚠ HÄLYTYKSET ({alertsSnap.Count} kpl) — [A] näytä kaikki:");
-                            int shown = 0;
-                            for (int ai = alertsSnap.Count - 1; ai >= 0 && shown < 3; ai--, shown++)
-                                WriteAt(0, rowAlerts + 1 + shown,
-                                    $"  [{alertsSnap[ai].Time:HH:mm:ss}] [{alertsSnap[ai].Type}] {alertsSnap[ai].Message}");
-                        }
-                        else if (!_ui.AlertView)
-                            for (int r = rowAlerts; r < rowAlerts + 4; r++) WriteAt(0, r, new string(' ', _frameW));
+                            _frameW = Math.Max(40, Console.WindowWidth - 1);
 
-                        // Hälytyssivu
-                        if (_ui.AlertView)
-                        {
-                            int pageSize  = rowChart - rowAlerts - 2;
-                            int maxScroll = Math.Max(0, alertsSnap.Count - pageSize);
-                            _ui.AlertScrollOffset = Math.Max(0, Math.Min(_ui.AlertScrollOffset, maxScroll));
-                            WriteAt(0, rowAlerts,
-                                $"⚠ HÄLYTYSHISTORIA ({alertsSnap.Count}) " +
-                                $"[{_ui.AlertScrollOffset + 1}–{Math.Min(_ui.AlertScrollOffset + pageSize, alertsSnap.Count)}]" +
-                                " — [↑↓] selaa  [A]/[Esc] sulje:");
-                            for (int ai = 0; ai < pageSize; ai++)
+                            if (Console.WindowWidth != _lastWinW || Console.WindowHeight != _lastWinH)
                             {
-                                int absIdx = alertsSnap.Count - 1 - _ui.AlertScrollOffset - ai;
-                                if (absIdx < 0) { WriteAt(0, rowAlerts + 1 + ai, new string(' ', _frameW)); continue; }
-                                var a = alertsSnap[absIdx];
-                                WriteAt(0, rowAlerts + 1 + ai,
-                                    $"  {AlertIcon(a.Type)} [{a.Time:HH:mm:ss}] [{a.Type,-14}] {FitCol(a.Message, _frameW - 38)}");
+                                _lastWinW = Console.WindowWidth; _lastWinH = Console.WindowHeight;
+                                Console.Clear();
+                                WriteAt(0, rowHeader, _tableHeader);
+                                WriteAt(0, rowSep, new string('─', Math.Min(_frameW, 120)));
                             }
-                            for (int r = rowAlerts + 1 + pageSize; r < rowData + maxRows; r++)
-                                WriteAt(0, r, new string(' ', _frameW));
-                        }
-                        else
-                        {
-                            // Spektrinäkymä [X]
-                            if (_ui.SpectrumView)
+
+                            try { Console.CursorVisible = false; } catch { }
+
+                            WriteAt(0, rowOui, engine.GetOuiStatusLine());
+                            WriteAt(0, rowCh,  $"{engine.GetBestChannelLine()}  |  Passiv: {passiveScanner.Status}  |  Nopeus: {speedMonitor.Status}  |  Web: {webDashboard.Status}");
+
+                            string cmdLine = _ui.FilterMode
+                                ? $"SUODATIN: [{_ui.SsidFilter}]  Esc=peruuta"
+                                : $"[S]Scan [R]Reset [E]Vie [C]Compliance [D]ARP [F]Suodatin [A]Hälytykset [X]Spektri [Tab]Lajittelu:{_ui.SortLabel} [Enter]Tiedot [Q]QR [Esc]Takaisin";
+                            if (DateTime.Now < lastMsgUntil && !string.IsNullOrWhiteSpace(lastMsg))
+                                cmdLine += "  » " + lastMsg;
+                            WriteAt(0, rowCmd, cmdLine);
+
+                            // Hälytykset (3 viimeistä)
+                            if (alertsSnap.Count > 0 && !_ui.AlertView)
                             {
-                                int row = rowData;
-                                string[] spec = engine.GetSpectrumChart(results, Math.Min(70, Console.WindowWidth - 12));
-                                for (int ci = 0; ci < Math.Min(spec.Length, maxRows + 8); ci++)
-                                    WriteAt(0, row++, spec[ci]);
-                                while (row < rowData + maxRows + 2) WriteAt(0, row++, new string(' ', _frameW));
+                                WriteAt(0, rowAlerts, $"⚠ HÄLYTYKSET ({alertsSnap.Count} kpl) — [A] näytä kaikki:");
+                                int shown = 0;
+                                for (int ai = alertsSnap.Count - 1; ai >= 0 && shown < 3; ai--, shown++)
+                                    WriteAt(0, rowAlerts + 1 + shown,
+                                        $"  [{alertsSnap[ai].Time:HH:mm:ss}] [{alertsSnap[ai].Type}] {alertsSnap[ai].Message}");
+                            }
+                            else if (!_ui.AlertView)
+                                for (int r = rowAlerts; r < rowAlerts + 4; r++) WriteAt(0, r, new string(' ', _frameW));
+
+                            // Hälytyssivu
+                            if (_ui.AlertView)
+                            {
+                                int pageSize  = rowChart - rowAlerts - 2;
+                                int maxScroll = Math.Max(0, alertsSnap.Count - pageSize);
+                                _ui.AlertScrollOffset = Math.Max(0, Math.Min(_ui.AlertScrollOffset, maxScroll));
+                                WriteAt(0, rowAlerts,
+                                    $"⚠ HÄLYTYSHISTORIA ({alertsSnap.Count}) " +
+                                    $"[{_ui.AlertScrollOffset + 1}–{Math.Min(_ui.AlertScrollOffset + pageSize, alertsSnap.Count)}]" +
+                                    " — [↑↓] selaa  [A]/[Esc] sulje:");
+                                for (int ai = 0; ai < pageSize; ai++)
+                                {
+                                    int absIdx = alertsSnap.Count - 1 - _ui.AlertScrollOffset - ai;
+                                    if (absIdx < 0) { WriteAt(0, rowAlerts + 1 + ai, new string(' ', _frameW)); continue; }
+                                    var a = alertsSnap[absIdx];
+                                    WriteAt(0, rowAlerts + 1 + ai,
+                                        $"  {AlertIcon(a.Type)} [{a.Time:HH:mm:ss}] [{a.Type,-14}] {FitCol(a.Message, _frameW - 38)}");
+                                }
+                                for (int r = rowAlerts + 1 + pageSize; r < rowData + maxRows; r++)
+                                    WriteAt(0, r, new string(' ', _frameW));
                             }
                             else
                             {
-                                // Datarivi-lista
-                                int row = rowData; int idx = 0;
-                                var dlist = results.Take(maxRows).ToList();
-                                foreach (var ap in dlist)
+                                // Spektrinäkymä [X]
+                                if (_ui.SpectrumView)
                                 {
-                                    bool isSel = idx == _ui.SelectedIndex;
-                                    string grade = ap.Grade ?? "F";
-                                    string bar   = RssiBar(ap.Rssi, 10);
-                                    string secIc = SecurityIcon(ap.Security);
-                                    string trend = ap.SignalTrend > 1.5  ? $"↑{ap.SignalTrend:+0.0}" :
-                                                   ap.SignalTrend < -1.5 ? $"↓{ap.SignalTrend:0.0}"  : "→ 0.0";
-                                    string mesh  = string.IsNullOrEmpty(ap.MeshNote) ? "" : " " + ap.MeshNote;
-                                    string line  = string.Format(
-                                        "{0}{1}{2}|{3,3} |{4,6} |{5} {6,4}| {7} |{8,3}|{9}| {10}|±{11,4:F1}|{12,6:F1} | {13}{14}|{15}",
-                                        isSel ? "►" : " ", ap.IsConnected ? "★" : " ", FitCol(ap.Ssid ?? "", 18),
-                                        ap.Channel, ap.Band, bar, ap.Rssi, grade,
-                                        ap.CoChannelCount + ap.AdjacentOverlapCount,
-                                        ap.TrafficBytes > 0 ? "▶" : " ",
-                                        FitCol(ap.Vendor ?? "Unknown", 16),
-                                        ap.SignalJitter, ap.Score, trend, mesh, secIc);
-
-                                    ConsoleColor pFg = Console.ForegroundColor, pBg = Console.BackgroundColor;
-                                    if (isSel) { Console.BackgroundColor = ConsoleColor.DarkBlue; Console.ForegroundColor = ConsoleColor.White; }
-                                    else Console.ForegroundColor =
-                                        grade == "A" ? ConsoleColor.Green  :
-                                        grade == "B" ? ConsoleColor.Cyan   :
-                                        grade == "C" ? ConsoleColor.Yellow :
-                                        grade == "D" ? ConsoleColor.Red    : ConsoleColor.DarkRed;
-                                    try
-                                    {
-                                        int safeRow = Math.Max(0, Math.Min(row, Console.BufferHeight - 1));
-                                        Console.SetCursorPosition(0, safeRow);
-                                        Console.Write(line.Length > _frameW ? line.Substring(0, _frameW) : line.PadRight(_frameW));
-                                    }
-                                    catch (Exception ex) { AppLogger.Log($"[UI] Row {row}: {ex.Message}"); }
-                                    finally { Console.ForegroundColor = pFg; Console.BackgroundColor = pBg; }
-                                    row++; idx++;
+                                    int row = rowData;
+                                    string[] spec = engine.GetSpectrumChart(results, Math.Min(70, Console.WindowWidth - 12));
+                                    for (int ci = 0; ci < Math.Min(spec.Length, maxRows + 8); ci++)
+                                        WriteAt(0, row++, spec[ci]);
+                                    while (row < rowData + maxRows + 2) WriteAt(0, row++, new string(' ', _frameW));
                                 }
-                                while (row < rowData + maxRows) WriteAt(0, row++, new string(' ', _frameW));
-
-                                // Detaljinäkymä
-                                if (_ui.DetailView && _ui.SelectedIndex < dlist.Count)
+                                else
                                 {
-                                    var selAp = dlist[_ui.SelectedIndex];
-                                    var bi    = engine.GetBeaconInfo(selAp.Bssid);
-
-                                    // ── Perusrivi ──────────────────────────────────────
-                                    WriteAt(0, rowChart, $"  ── {selAp.Ssid} ({selAp.Bssid}) CH{selAp.Channel} | " +
-                                        $"{selAp.Rssi} dBm | {selAp.Grade} | Jitter ±{selAp.SignalJitter:F1} | " +
-                                        $"Beacon: {(bi != null ? $"{bi.IntervalMs} ms ({bi.LoadTag})" : "N/A")} | " +
-                                        $"{SecurityIcon(selAp.Security)} {selAp.Security}");
-
-                                    // ── Kyvykkyystiedot ────────────────────────────────
-                                    int capRow = rowChart + 1;
-                                    string gen   = selAp.PhyGeneration ?? "—";
-                                    string rate  = selAp.MaxDataRateMbps.HasValue
-                                        ? $"{selAp.MaxDataRateMbps} Mbps max" : "—";
-                                    string mimo  = selAp.SpatialStreams.HasValue
-                                        ? $"{selAp.SpatialStreams}×{selAp.SpatialStreams} MIMO" : "—";
-                                    string width = selAp.ChannelWidthMhz.HasValue
-                                        ? $"{selAp.ChannelWidthMhz} MHz" : "—";
-                                    string snr   = selAp.SnrDb.HasValue
-                                        ? $"SNR {selAp.SnrDb} dB" : "SNR —";
-                                    string roam  = string.Join(" ",
-                                        selAp.Supports80211k ? new[]{"11k"} : Array.Empty<string>(),
-                                        selAp.Supports80211v ? new[]{"11v"} : Array.Empty<string>(),
-                                        selAp.Supports80211r ? new[]{"11r"} : Array.Empty<string>())
-                                        .Trim();
-                                    // PMF-tila
-                                    string pmfStr = selAp.PmfRequired ? "PMF vaatii (turvallinen)" :
-                                                    selAp.PmfCapable  ? "PMF tukee" : "PMF ei tuettu";
-                                    WriteAt(0, capRow,
-                                        $"  {gen} | {rate} | {mimo} | {width} | {snr}" +
-                                        (roam.Length > 0 ? $" | Roaming: {roam}" : "") +
-                                        $" | {pmfStr}");
-
-                                    string[] sig = engine.GetSignalChart(selAp.Bssid, Math.Min(60, Console.WindowWidth - 12));
-                                    for (int ci = 0; ci < sig.Length; ci++) WriteAt(0, capRow + 1 + ci, sig[ci]);
-
-                                    int rh0 = capRow + 1 + sig.Length + 1;
-                                    string[] rh = engine.GetDailyRhythmChart();
-                                    for (int ci = 0; ci < Math.Min(rh.Length, 10); ci++) WriteAt(0, rh0 + ci, rh[ci]);
-
-                                    int sp0 = rh0 + Math.Min(rh.Length, 10) + 1;
-                                    var spd = speedMonitor.GetLatest();
-                                    if (spd != null)
+                                    // Datarivi-lista
+                                    int row = rowData; int idx = 0;
+                                    var dlist = results.Take(maxRows).ToList();
+                                    foreach (var ap in dlist)
                                     {
-                                        WriteAt(0, sp0, $"  Nopeus — Ping: {(spd.PingMs < 0 ? "N/A" : $"{spd.PingMs:F0} ms")} | DL: {spd.ThroughputKBs:F1} KB/s | GW: {spd.Gateway}");
-                                        string[] pc = speedMonitor.GetPingChart(Math.Min(50, Console.WindowWidth - 20));
-                                        for (int ci = 0; ci < Math.Min(pc.Length, 6); ci++) WriteAt(0, sp0 + 1 + ci, pc[ci]);
-                                    }
-                                    else WriteAt(0, sp0, "  Nopeus: ei mittauksia vielä");
+                                        bool isSel = idx == _ui.SelectedIndex;
+                                        string grade = ap.Grade ?? "F";
+                                        string bar   = RssiBar(ap.Rssi, 10);
+                                        string secIc = SecurityIcon(ap.Security);
+                                        string trend = ap.SignalTrend > 1.5  ? $"↑{ap.SignalTrend:+0.0}" :
+                                                       ap.SignalTrend < -1.5 ? $"↓{ap.SignalTrend:0.0}"  : "→ 0.0";
+                                        string mesh  = string.IsNullOrEmpty(ap.MeshNote) ? "" : " " + ap.MeshNote;
+                                        string line  = string.Format(
+                                            "{0}{1}{2}|{3,3} |{4,6} |{5} {6,4}| {7} |{8,3}|{9}| {10}|±{11,4:F1}|{12,6:F1} | {13}{14}|{15}",
+                                            isSel ? "►" : " ", ap.IsConnected ? "★" : " ", FitCol(ap.Ssid ?? "", 18),
+                                            ap.Channel, ap.Band, bar, ap.Rssi, grade,
+                                            ap.CoChannelCount + ap.AdjacentOverlapCount,
+                                            ap.TrafficBytes > 0 ? "▶" : " ",
+                                            FitCol(ap.Vendor ?? "Unknown", 16),
+                                            ap.SignalJitter, ap.Score, trend, mesh, secIc);
 
-                                    // ── Deauth-tapahtumat ──────────────────────────────
-                                    var deauths = engine.GetRecentDeauths()
-                                        .Where(d => string.Equals(d.SenderBssid, selAp.Bssid,
-                                                   StringComparison.OrdinalIgnoreCase))
-                                        .Take(3).ToList();
-                                    if (deauths.Count > 0)
-                                    {
-                                        int dr = sp0 + 8;
-                                        WriteAt(0, dr++, $"  Deauth-tapahtumat ({deauths.Count} viimeisin):");
-                                        foreach (var d in deauths)
-                                            WriteAt(0, dr++, $"    [{d.Time:HH:mm:ss}] {(d.IsDeauth ? "Deauth" : "Disassoc")} → {d.TargetMac} ({d.ReasonText})");
-                                    }
-                                }
-                                else if (!_ui.DetailView)
-                                {
-                                    string[] ch = engine.GetChannelChart(results);
-                                    for (int ci = 0; ci < ch.Length; ci++) WriteAt(0, rowChart + ci, ch[ci]);
-                                    int dr = rowChart + ch.Length + 1;
-                                    var dl = deviceScanner.GetDevices();
-                                    int maxDev = Math.Min(dl.Count, 8);
-                                    // Tyhjennä kaikki laiterivit ennen piirtoa
-                                    int drClear = dr;
-                                    int drEndPre = rowChart + ch.Length + 1 + 1 + maxDev * 2 + 2;
-                                    while (drClear < drEndPre) WriteAt(0, drClear++, "");
-                                    WriteAt(0, dr++, dl.Count > 0
-                                        ? $"  Havaitut laitteet ({dl.Count}) — [D] päivittää:"
-                                        : "  Verkkolaitteet: [D] käynnistää ARP-skannauksen");
-
-                                    // 2 riviä per laite: IP + MAC, sitten hostname + vendor
-                                    foreach (var d in dl.Take(maxDev))
-                                    {
-                                        string ip  = d.IpAddress ?? "?";
-                                        string mac = string.IsNullOrEmpty(d.MacAddress) ||
-                                                     d.MacAddress == "??:??:??:??:??:??"
-                                                     ? "—" : d.MacAddress.ToUpperInvariant();
-                                        WriteAt(0, dr++, $"    {ip,-16} {mac,-19} [{d.Source ?? ""}]");
-
-                                        string host   = string.IsNullOrEmpty(d.Hostname) ? "--" : d.Hostname;
-                                        string vendor = string.IsNullOrEmpty(d.Vendor)   ? ""  : d.Vendor;
-                                        string detail = vendor.Length > 0
-                                            ? $"    ↳ {host} | {vendor}"
-                                            : $"    ↳ {host}";
-                                        WriteAt(0, dr++, detail);
-                                    }
-                                    // Tyhjennä jäljelle jääneet rivit
-                                    int drEnd = rowChart + ch.Length + 1 + 1 + maxDev * 2 + 2;
-                                    while (dr < drEnd) WriteAt(0, dr++, "");
-                                }
-                            }
-                        }
-
-                        WriteAt(0, rowChart + 30,
-                            $"[{DateTime.Now:HH:mm:ss}  Up: {DateTime.Now - _startTime:hh\\:mm\\:ss}  AP: {results.Count}" +
-                            (string.IsNullOrEmpty(_ui.SsidFilter) ? "" : $"  F: {_ui.SsidFilter}") +
-                            // KORJAUS: Käytä _useEmoji-lippua — kovakoodatut emojit eivät toimi
-                            // terminaaleissa joissa emoji-tuki puuttuu.
-                            (_useEmoji
-                                ? "  |  A≥-50 B≥-60 C≥-70 D≥-80 F<-80  |  WPA3=🔒 WPA2=🔑 WPA=⚠ Open=❌]"
-                                : "  |  A>=-50 B>=-60 C>=-70 D>=-80 F<-80  |  WPA3=[3] WPA2=[2] WPA=[W] Open=[ ]]"));
-
-                        try { Console.CursorVisible = true; } catch { }
-                    } // lock loppu — Thread.Sleep lukkon ulkopuolella
-
-                    // Näppäinsilmukka — lukitonta aluetta (KORJAUS: ei lock täällä)
-                    bool force = false;
-                    long  until = Environment.TickCount64 + fullRefreshMs;
-                    while (_keepRunning && Environment.TickCount64 < until && !force)
-                    {
-                        try
-                        {
-                            if (!Console.KeyAvailable) { Thread.Sleep(50); continue; }
-                            var key = Console.ReadKey(intercept: true);
-                            // Suodatinta kirjoitettaessa kirjaimet ovat tekstiä, eivät komentoja
-
-                            if (_ui.FilterMode && key.KeyChar >= 32 && !char.IsControl(key.KeyChar))
-
-                            {
-
-                                _ui.SsidFilter   += key.KeyChar;
-
-                                _ui.SelectedIndex = 0;
-
-                                force = true;
-
-                                continue;
-
-                            }
-
-                            if (_ui.FilterMode && key.Key == ConsoleKey.Enter) { _ui.FilterMode = false; force = true; continue; }
-
-                            switch (key.Key)
-                            {
-                                case ConsoleKey.S:
-                                    engine.ForceScan();
-                                    lastMsg = "Force scan käynnistetty"; lastMsgUntil = DateTime.Now.AddSeconds(3); force = true; break;
-                                case ConsoleKey.R:
-                                    engine.ResetTraffic();
-                                    lastMsg = "Traffic nollattu"; lastMsgUntil = DateTime.Now.AddSeconds(3); force = true; break;
-                                case ConsoleKey.E:
-                                    lastMsg = engine.ForceExport(allAps, alertsSnap);
-                                    lastMsgUntil = DateTime.Now.AddSeconds(5); force = true; break;
-                                case ConsoleKey.C:
-                                    // Compliance-raportti [C]
-                                    Task.Run(() =>
-                                    {
+                                        ConsoleColor pFg = Console.ForegroundColor, pBg = Console.BackgroundColor;
+                                        if (isSel) { Console.BackgroundColor = ConsoleColor.DarkBlue; Console.ForegroundColor = ConsoleColor.White; }
+                                        else Console.ForegroundColor =
+                                            grade == "A" ? ConsoleColor.Green  :
+                                            grade == "B" ? ConsoleColor.Cyan   :
+                                            grade == "C" ? ConsoleColor.Yellow :
+                                            grade == "D" ? ConsoleColor.Red    : ConsoleColor.DarkRed;
                                         try
                                         {
-                                            var compReport = ComplianceChecker.Check(
-                                                allAps,
-                                                alertsSnap,
-                                                engine.GetEapolSummary());
-                                            string path = engine.ExportComplianceReport(compReport);
-                                            lastMsg = $"Compliance {compReport.OverallGrade} ({compReport.Score}/100): {System.IO.Path.GetFileName(path)}";
+                                            int safeRow = Math.Max(0, Math.Min(row, Console.BufferHeight - 1));
+                                            Console.SetCursorPosition(0, safeRow);
+                                            Console.Write(line.Length > _frameW ? line.Substring(0, _frameW) : line.PadRight(_frameW));
                                         }
-                                        catch (Exception ex) { lastMsg = $"Compliance-virhe: {ex.Message}"; }
-                                        lastMsgUntil = DateTime.Now.AddSeconds(8);
-                                    });
-                                    lastMsg = "Generoidaan compliance-raporttia...";
-                                    lastMsgUntil = DateTime.Now.AddSeconds(3); break;
-                                case ConsoleKey.A:
-                                    _ui.AlertView         = !_ui.AlertView;
-                                    _ui.AlertScrollOffset = 0;
-                                    _ui.DetailView        = false;
-                                    force = true; break;
-                                case ConsoleKey.X:
-                                    _ui.SpectrumView = !_ui.SpectrumView;
-                                    _ui.DetailView   = false;
-                                    lastMsg = _ui.SpectrumView ? "Spektrinäkymä käytössä" : "Listanäkymä";
-                                    lastMsgUntil = DateTime.Now.AddSeconds(2); force = true; break;
-                                case ConsoleKey.D:
-                                    if (!deviceScanner.IsScanning)
-                                    {
-                                        string sub = gwIp.Length > 0
-                                            ? string.Join(".", gwIp.Split('.'), 0, 3)
-                                            : "192.168.1";
-                                        deviceScanner.StartArpScan(sub);
-                                        lastMsg = $"ARP-skannaus ({sub}.x)"; lastMsgUntil = DateTime.Now.AddSeconds(5);
+                                        catch (Exception ex) { AppLogger.Log($"[UI] Row {row}: {ex.Message}"); }
+                                        finally { Console.ForegroundColor = pFg; Console.BackgroundColor = pBg; }
+                                        row++; idx++;
                                     }
-                                    else { lastMsg = "ARP käynnissä..."; lastMsgUntil = DateTime.Now.AddSeconds(3); }
-                                    force = true; break;
-                                case ConsoleKey.P:
-                                    lastMsg = $"Passiivisesti: {passiveScanner.GetBeacons().Count} AP:ta";
-                                    lastMsgUntil = DateTime.Now.AddSeconds(4); force = true; break;
-                                case ConsoleKey.UpArrow:
-                                    if (_ui.AlertView) _ui.AlertScrollOffset++;
-                                    else { if (_ui.SelectedIndex > 0) _ui.SelectedIndex--; _ui.DetailView = false; }
-                                    force = true; break;
-                                case ConsoleKey.DownArrow:
-                                    if (_ui.AlertView) _ui.AlertScrollOffset = Math.Max(0, _ui.AlertScrollOffset - 1);
-                                    else { _ui.SelectedIndex++; _ui.DetailView = false; }
-                                    force = true; break;
-                                case ConsoleKey.Enter:
-                                    _ui.DetailView = !_ui.DetailView; force = true; break;
-                                case ConsoleKey.Tab:
-                                    // Tab kierrättää lajittelutilaa
-                                    _ui.Sort = (SortMode)(((int)_ui.Sort + 1) % 5);
-                                    lastMsg = $"Lajittelu: {_ui.SortLabel}";
-                                    lastMsgUntil = DateTime.Now.AddSeconds(2);
-                                    force = true; break;
-                                                                    
-                                case ConsoleKey.Q:
-                                {
-                                    var qrAp = (_ui.DetailView && _ui.SelectedIndex < results.Count)
-                                        ? results[_ui.SelectedIndex] : null;
-                                    if (qrAp != null)
+                                    while (row < rowData + maxRows) WriteAt(0, row++, new string(' ', _frameW));
+
+                                    // Detaljinäkymä
+                                    if (_ui.DetailView && _ui.SelectedIndex < dlist.Count)
                                     {
-                                        // WifiQrCode.ShowInConsole kysyy salasanan sisäisesti
-                                        // ReadMasked()-metodilla — ei tarvitse erillistä kyselyä.
-                                        lock (_consoleLock) WifiQrCode.ShowInConsole(qrAp.Ssid, qrAp.Security);
-                                        lastMsg = "QR-koodi — paina Esc sulkeaksesi";
-                                        lastMsgUntil = DateTime.Now.AddSeconds(15);
+                                        var selAp = dlist[_ui.SelectedIndex];
+                                        var bi    = engine.GetBeaconInfo(selAp.Bssid);
+
+                                        // ── Perusrivi ──────────────────────────────────────
+                                        WriteAt(0, rowChart, $"  ── {selAp.Ssid} ({selAp.Bssid}) CH{selAp.Channel} | " +
+                                            $"{selAp.Rssi} dBm | {selAp.Grade} | Jitter ±{selAp.SignalJitter:F1} | " +
+                                            $"Beacon: {(bi != null ? $"{bi.IntervalMs} ms ({bi.LoadTag})" : "N/A")} | " +
+                                            $"{SecurityIcon(selAp.Security)} {selAp.Security}");
+
+                                        // ── Kyvykkyystiedot ────────────────────────────────
+                                        int capRow = rowChart + 1;
+                                        string gen   = selAp.PhyGeneration ?? "—";
+                                        string rate  = selAp.MaxDataRateMbps.HasValue
+                                            ? $"{selAp.MaxDataRateMbps} Mbps max" : "—";
+                                        string mimo  = selAp.SpatialStreams.HasValue
+                                            ? $"{selAp.SpatialStreams}×{selAp.SpatialStreams} MIMO" : "—";
+                                        string width = selAp.ChannelWidthMhz.HasValue
+                                            ? $"{selAp.ChannelWidthMhz} MHz" : "—";
+                                        string snr   = selAp.SnrDb.HasValue
+                                            ? $"SNR {selAp.SnrDb} dB" : "SNR —";
+                                        string roam  = string.Join(" ",
+                                            selAp.Supports80211k ? new[]{"11k"} : Array.Empty<string>(),
+                                            selAp.Supports80211v ? new[]{"11v"} : Array.Empty<string>(),
+                                            selAp.Supports80211r ? new[]{"11r"} : Array.Empty<string>())
+                                            .Trim();
+                                        // PMF-tila
+                                        string pmfStr = selAp.PmfRequired ? "PMF vaatii (turvallinen)" :
+                                                        selAp.PmfCapable  ? "PMF tukee" : "PMF ei tuettu";
+                                        WriteAt(0, capRow,
+                                            $"  {gen} | {rate} | {mimo} | {width} | {snr}" +
+                                            (roam.Length > 0 ? $" | Roaming: {roam}" : "") +
+                                            $" | {pmfStr}");
+
+                                        string[] sig = engine.GetSignalChart(selAp.Bssid, Math.Min(60, Console.WindowWidth - 12));
+                                        for (int ci = 0; ci < sig.Length; ci++) WriteAt(0, capRow + 1 + ci, sig[ci]);
+
+                                        int rh0 = capRow + 1 + sig.Length + 1;
+                                        string[] rh = engine.GetDailyRhythmChart();
+                                        for (int ci = 0; ci < Math.Min(rh.Length, 10); ci++) WriteAt(0, rh0 + ci, rh[ci]);
+
+                                        int sp0 = rh0 + Math.Min(rh.Length, 10) + 1;
+                                        var spd = speedMonitor.GetLatest();
+                                        if (spd != null)
+                                        {
+                                            WriteAt(0, sp0, $"  Nopeus — Ping: {(spd.PingMs < 0 ? "N/A" : $"{spd.PingMs:F0} ms")} | DL: {spd.ThroughputKBs:F1} KB/s | GW: {spd.Gateway}");
+                                            string[] pc = speedMonitor.GetPingChart(Math.Min(50, Console.WindowWidth - 20));
+                                            for (int ci = 0; ci < Math.Min(pc.Length, 6); ci++) WriteAt(0, sp0 + 1 + ci, pc[ci]);
+                                        }
+                                        else WriteAt(0, sp0, "  Nopeus: ei mittauksia vielä");
+
+                                        // ── Deauth-tapahtumat ──────────────────────────────
+                                        var deauths = engine.GetRecentDeauths()
+                                            .Where(d => string.Equals(d.SenderBssid, selAp.Bssid,
+                                                       StringComparison.OrdinalIgnoreCase))
+                                            .Take(3).ToList();
+                                        if (deauths.Count > 0)
+                                        {
+                                            int dr = sp0 + 8;
+                                            WriteAt(0, dr++, $"  Deauth-tapahtumat ({deauths.Count} viimeisin):");
+                                            foreach (var d in deauths)
+                                                WriteAt(0, dr++, $"    [{d.Time:HH:mm:ss}] {(d.IsDeauth ? "Deauth" : "Disassoc")} → {d.TargetMac} ({d.ReasonText})");
+                                        }
                                     }
-                                    else { lastMsg = "[Enter] avataksesi tiedot, sitten [Q] QR-koodi"; lastMsgUntil = DateTime.Now.AddSeconds(3); }
-                                    force = true; break;
+                                    else if (!_ui.DetailView)
+                                    {
+                                        string[] ch = engine.GetChannelChart(results);
+                                        for (int ci = 0; ci < ch.Length; ci++) WriteAt(0, rowChart + ci, ch[ci]);
+                                        int dr = rowChart + ch.Length + 1;
+                                        var dl = deviceScanner.GetDevices();
+                                        int maxDev = Math.Min(dl.Count, 8);
+                                        // Tyhjennä kaikki laiterivit ennen piirtoa
+                                        int drClear = dr;
+                                        int drEndPre = rowChart + ch.Length + 1 + 1 + maxDev * 2 + 2;
+                                        while (drClear < drEndPre) WriteAt(0, drClear++, "");
+                                        WriteAt(0, dr++, dl.Count > 0
+                                            ? $"  Havaitut laitteet ({dl.Count}) — [D] päivittää:"
+                                            : "  Verkkolaitteet: [D] käynnistää ARP-skannauksen");
+
+                                        // 2 riviä per laite: IP + MAC, sitten hostname + vendor
+                                        foreach (var d in dl.Take(maxDev))
+                                        {
+                                            string ip  = d.IpAddress ?? "?";
+                                            string mac = string.IsNullOrEmpty(d.MacAddress) ||
+                                                         d.MacAddress == "??:??:??:??:??:??"
+                                                         ? "—" : d.MacAddress.ToUpperInvariant();
+                                            WriteAt(0, dr++, $"    {ip,-16} {mac,-19} [{d.Source ?? ""}]");
+
+                                            string host   = string.IsNullOrEmpty(d.Hostname) ? "--" : d.Hostname;
+                                            string vendor = string.IsNullOrEmpty(d.Vendor)   ? ""  : d.Vendor;
+                                            string detail = vendor.Length > 0
+                                                ? $"    ↳ {host} | {vendor}"
+                                                : $"    ↳ {host}";
+                                            WriteAt(0, dr++, detail);
+                                        }
+                                        // Tyhjennä jäljelle jääneet rivit
+                                        int drEnd = rowChart + ch.Length + 1 + 1 + maxDev * 2 + 2;
+                                        while (dr < drEnd) WriteAt(0, dr++, "");
+                                    }
                                 }
-                                case ConsoleKey.Escape:
-                                    _ui.DetailView  = false; _ui.FilterMode = false;
-                                    _ui.AlertView   = false; _ui.SpectrumView = false;
-                                    _ui.SsidFilter  = ""; force = true; break;
-                                case ConsoleKey.F:
-                                    _ui.FilterMode = !_ui.FilterMode; _ui.SsidFilter = "";
-                                    lastMsg = _ui.FilterMode ? "Suodatin: kirjoita SSID (Esc peruuttaa)" : "Suodatin poistettu";
-                                    lastMsgUntil = DateTime.Now.AddSeconds(_ui.FilterMode ? 10 : 2); force = true; break;
-                                case ConsoleKey.Backspace:
-                                    if (_ui.FilterMode && _ui.SsidFilter.Length > 0)
-                                    {
-                                        _ui.SsidFilter = _ui.SsidFilter.Substring(0, _ui.SsidFilter.Length - 1);
-                                        lastMsg = "Suodatin: " + (_ui.SsidFilter.Length > 0 ? _ui.SsidFilter : "(tyhjä)");
-                                        lastMsgUntil = DateTime.Now.AddSeconds(10); force = true;
-                                    }
-                                    break;
-                                default:
-                                    if (_ui.FilterMode && key.KeyChar >= 32)
-                                    {
-                                        _ui.SsidFilter += key.KeyChar;
-                                        lastMsg = "Suodatin: " + _ui.SsidFilter;
-                                        lastMsgUntil = DateTime.Now.AddSeconds(10);
-                                        _ui.SelectedIndex = 0; force = true;
-                                    }
-                                    break;
                             }
+
+                            WriteAt(0, rowChart + 30,
+                                $"[{DateTime.Now:HH:mm:ss}  Up: {DateTime.Now - _startTime:hh\\:mm\\:ss}  AP: {results.Count}" +
+                                (string.IsNullOrEmpty(_ui.SsidFilter) ? "" : $"  F: {_ui.SsidFilter}") +
+                                // KORJAUS: Käytä _useEmoji-lippua — kovakoodatut emojit eivät toimi
+                                // terminaaleissa joissa emoji-tuki puuttuu.
+                                (_useEmoji
+                                    ? "  |  A≥-50 B≥-60 C≥-70 D≥-80 F<-80  |  WPA3=🔒 WPA2=🔑 WPA=⚠ Open=❌]"
+                                    : "  |  A>=-50 B>=-60 C>=-70 D>=-80 F<-80  |  WPA3=[3] WPA2=[2] WPA=[W] Open=[ ]]"));
+
+                            try { Console.CursorVisible = true; } catch { }
+                        } // lock loppu — Thread.Sleep lukkon ulkopuolella
+
+                        // Näppäinsilmukka — lukitonta aluetta (KORJAUS: ei lock täällä)
+                        bool force = false;
+                        long  until = Environment.TickCount64 + fullRefreshMs;
+                        while (_keepRunning && Environment.TickCount64 < until && !force)
+                        {
+                            try
+                            {
+                                if (!Console.KeyAvailable) { Thread.Sleep(50); continue; }
+                                var key = Console.ReadKey(intercept: true);
+                                // Suodatinta kirjoitettaessa kirjaimet ovat tekstiä, eivät komentoja
+
+                                if (_ui.FilterMode && key.KeyChar >= 32 && !char.IsControl(key.KeyChar))
+
+                                {
+
+                                    _ui.SsidFilter   += key.KeyChar;
+
+                                    _ui.SelectedIndex = 0;
+
+                                    force = true;
+
+                                    continue;
+
+                                }
+
+                                if (_ui.FilterMode && key.Key == ConsoleKey.Enter) { _ui.FilterMode = false; force = true; continue; }
+
+                                switch (key.Key)
+                                {
+                                    case ConsoleKey.S:
+                                        engine.ForceScan();
+                                        lastMsg = "Force scan käynnistetty"; lastMsgUntil = DateTime.Now.AddSeconds(3); force = true; break;
+                                    case ConsoleKey.R:
+                                        engine.ResetTraffic();
+                                        lastMsg = "Traffic nollattu"; lastMsgUntil = DateTime.Now.AddSeconds(3); force = true; break;
+                                    case ConsoleKey.E:
+                                        lastMsg = engine.ForceExport(allAps, alertsSnap);
+                                        lastMsgUntil = DateTime.Now.AddSeconds(5); force = true; break;
+                                    case ConsoleKey.C:
+                                        // Compliance-raportti [C]
+                                        Task.Run(() =>
+                                        {
+                                            try
+                                            {
+                                                var compReport = ComplianceChecker.Check(
+                                                    allAps,
+                                                    alertsSnap,
+                                                    engine.GetEapolSummary());
+                                                string path = engine.ExportComplianceReport(compReport);
+                                                lastMsg = $"Compliance {compReport.OverallGrade} ({compReport.Score}/100): {System.IO.Path.GetFileName(path)}";
+                                            }
+                                            catch (Exception ex) { lastMsg = $"Compliance-virhe: {ex.Message}"; }
+                                            lastMsgUntil = DateTime.Now.AddSeconds(8);
+                                        });
+                                        lastMsg = "Generoidaan compliance-raporttia...";
+                                        lastMsgUntil = DateTime.Now.AddSeconds(3); break;
+                                    case ConsoleKey.A:
+                                        _ui.AlertView         = !_ui.AlertView;
+                                        _ui.AlertScrollOffset = 0;
+                                        _ui.DetailView        = false;
+                                        force = true; break;
+                                    case ConsoleKey.X:
+                                        _ui.SpectrumView = !_ui.SpectrumView;
+                                        _ui.DetailView   = false;
+                                        lastMsg = _ui.SpectrumView ? "Spektrinäkymä käytössä" : "Listanäkymä";
+                                        lastMsgUntil = DateTime.Now.AddSeconds(2); force = true; break;
+                                    case ConsoleKey.D:
+                                        if (!deviceScanner.IsScanning)
+                                        {
+                                            string sub = gwIp.Length > 0
+                                                ? string.Join(".", gwIp.Split('.'), 0, 3)
+                                                : "192.168.1";
+                                            deviceScanner.StartArpScan(sub);
+                                            lastMsg = $"ARP-skannaus ({sub}.x)"; lastMsgUntil = DateTime.Now.AddSeconds(5);
+                                        }
+                                        else { lastMsg = "ARP käynnissä..."; lastMsgUntil = DateTime.Now.AddSeconds(3); }
+                                        force = true; break;
+                                    case ConsoleKey.P:
+                                        lastMsg = $"Passiivisesti: {passiveScanner.GetBeacons().Count} AP:ta";
+                                        lastMsgUntil = DateTime.Now.AddSeconds(4); force = true; break;
+                                    case ConsoleKey.UpArrow:
+                                        if (_ui.AlertView) _ui.AlertScrollOffset++;
+                                        else { if (_ui.SelectedIndex > 0) _ui.SelectedIndex--; _ui.DetailView = false; }
+                                        force = true; break;
+                                    case ConsoleKey.DownArrow:
+                                        if (_ui.AlertView) _ui.AlertScrollOffset = Math.Max(0, _ui.AlertScrollOffset - 1);
+                                        else { _ui.SelectedIndex++; _ui.DetailView = false; }
+                                        force = true; break;
+                                    case ConsoleKey.Enter:
+                                        _ui.DetailView = !_ui.DetailView; force = true; break;
+                                    case ConsoleKey.Tab:
+                                        // Tab kierrättää lajittelutilaa
+                                        _ui.Sort = (SortMode)(((int)_ui.Sort + 1) % 5);
+                                        lastMsg = $"Lajittelu: {_ui.SortLabel}";
+                                        lastMsgUntil = DateTime.Now.AddSeconds(2);
+                                        force = true; break;
+                                                                    
+                                    case ConsoleKey.Q:
+                                    {
+                                        var qrAp = (_ui.DetailView && _ui.SelectedIndex < results.Count)
+                                            ? results[_ui.SelectedIndex] : null;
+                                        if (qrAp != null)
+                                        {
+                                            // WifiQrCode.ShowInConsole kysyy salasanan sisäisesti
+                                            // ReadMasked()-metodilla — ei tarvitse erillistä kyselyä.
+                                            lock (_consoleLock) WifiQrCode.ShowInConsole(qrAp.Ssid, qrAp.Security);
+                                            lastMsg = "QR-koodi — paina Esc sulkeaksesi";
+                                            lastMsgUntil = DateTime.Now.AddSeconds(15);
+                                        }
+                                        else { lastMsg = "[Enter] avataksesi tiedot, sitten [Q] QR-koodi"; lastMsgUntil = DateTime.Now.AddSeconds(3); }
+                                        force = true; break;
+                                    }
+                                    case ConsoleKey.Escape:
+                                        _ui.DetailView  = false; _ui.FilterMode = false;
+                                        _ui.AlertView   = false; _ui.SpectrumView = false;
+                                        _ui.SsidFilter  = ""; force = true; break;
+                                    case ConsoleKey.F:
+                                        _ui.FilterMode = !_ui.FilterMode; _ui.SsidFilter = "";
+                                        lastMsg = _ui.FilterMode ? "Suodatin: kirjoita SSID (Esc peruuttaa)" : "Suodatin poistettu";
+                                        lastMsgUntil = DateTime.Now.AddSeconds(_ui.FilterMode ? 10 : 2); force = true; break;
+                                    case ConsoleKey.Backspace:
+                                        if (_ui.FilterMode && _ui.SsidFilter.Length > 0)
+                                        {
+                                            _ui.SsidFilter = _ui.SsidFilter.Substring(0, _ui.SsidFilter.Length - 1);
+                                            lastMsg = "Suodatin: " + (_ui.SsidFilter.Length > 0 ? _ui.SsidFilter : "(tyhjä)");
+                                            lastMsgUntil = DateTime.Now.AddSeconds(10); force = true;
+                                        }
+                                        break;
+                                    default:
+                                        if (_ui.FilterMode && key.KeyChar >= 32)
+                                        {
+                                            _ui.SsidFilter += key.KeyChar;
+                                            lastMsg = "Suodatin: " + _ui.SsidFilter;
+                                            lastMsgUntil = DateTime.Now.AddSeconds(10);
+                                            _ui.SelectedIndex = 0; force = true;
+                                        }
+                                        break;
+                                }
+                            }
+                            catch (Exception ex) { AppLogger.Log($"[Key] {ex.Message}"); }
                         }
-                        catch (Exception ex) { AppLogger.Log($"[Key] {ex.Message}"); }
+                        guard.RoundSucceeded();
+                    }
+                    catch (Exception ex)
+                    {
+                        lastMsg      = $"Virhe, jatketaan: {ex.Message.Split('\n')[0]}";
+                        lastMsgUntil = DateTime.Now.AddSeconds(10);
+                        Thread.Sleep(guard.RoundFailed(ex));
                     }
                 }
             }

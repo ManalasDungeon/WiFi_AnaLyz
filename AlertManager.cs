@@ -67,14 +67,19 @@ namespace WifiAnalyzerPro
             }
         }
 
+        /// <summary>Hälytys hyväksyttiin. Moottori tallentaa sen historiaan.</summary>
+        public event Action<AlertEntry> Added;
+
         /// <param name="cooldownKey">Mitä toistoa vaimennetaan. Oletuksena laite.</param>
-        public void Add(string type, string bssid, string message, string cooldownKey = null)
+        /// <param name="severity">1–3. Oletuksena tyypin mukaan.</param>
+        public void Add(string type, string bssid, string message, string cooldownKey = null, int severity = 0)
         {
             lock (_suppressedLock)
                 if (_suppressedTypes.Contains(type ?? "")) return;
             if (!ShouldAlert(type, cooldownKey ?? bssid)) return;
 
-            var entry = new AlertEntry { Time = DateTime.Now, Type = type, Bssid = bssid, Message = message };
+            var entry = new AlertEntry { Time = DateTime.Now, Type = type, Bssid = bssid, Message = message,
+                                         Severity = severity > 0 ? severity : AlertSeverity.Of(type) };
 
             lock (_alertLock)
             {
@@ -84,6 +89,7 @@ namespace WifiAnalyzerPro
 
             WriteAlertLog(entry);
             FireWebhookAsync(entry);
+            Added?.Invoke(entry);
         }
 
         /// <summary>Palauttaa kopion hälytyksistä muokattavana listana.</summary>
