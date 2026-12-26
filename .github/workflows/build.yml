@@ -33,3 +33,7 @@ jobs:
 
       - name: Test
         run: dotnet test Tests/WifiAnalyzerPro.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
+
+      - name: Service
+        shell: pwsh
+        run: ./Tests/service-test.ps1

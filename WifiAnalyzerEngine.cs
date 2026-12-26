@@ -92,7 +92,13 @@ namespace WifiAnalyzerPro
             var enforcer  = new BlockEnforcer(_services, _routerContainment, _blockAudit,
                 () => _apTracker.ConnectedBssidSafe, () => _detection.GatewayMac);
             _apTracker    = new AccessPointTracker(_services, _channels, _scan, enforcer, _capture.TriggerPcap);
-            _detection    = new ThreatDetectionHub(_services, enforcer, _capture.TriggerPcap);
+            _detection    = new ThreatDetectionHub(_services, enforcer, _capture.TriggerPcap,
+                () => _started && _network.Check(), () => _started && _network.IsChanging());
+            _network.Changed += n =>
+            {
+                _detection.OnNetworkChanged(n);
+                GatewayChanged?.Invoke(n.Gateway);
+            };
             _periodic     = new PeriodicTasks(_services, _apTracker, _detection, _channels, _mesh, _exporter);
 
             _blockExpiry = new Timer(_ => ExpireBlocks(), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(30));
@@ -107,6 +113,28 @@ namespace WifiAnalyzerPro
             if (cfg.EnableLongTermExport)
                 try { _lteExporter = new LongTermExporter(cfg.SaveDirectory); }
                 catch (Exception ex) { AppLogger.Log($"[Engine] LTE init: {ex.Message}"); }
+        }
+
+        private readonly NetworkTracker _network = new();
+        private volatile bool _started;
+        private long _nextNetworkCheckMs;
+        /// <summary>Kone siirtyi toiseen verkkoon: uuden reitittimen osoite.</summary>
+        public event Action<string> GatewayChanged;
+
+        /// <summary>Kytkee radiokuuntelun tulokset verkkolistaan. Sama ohjelmassa ja palvelussa.</summary>
+        public void AttachPassiveScanner(PassiveChannelScanner scanner)
+        {
+            scanner.BeaconReceived += info =>
+            {
+                if (info.BeaconIntervalTu > 0) UpdateBeaconInterval(info.Bssid, info.BeaconIntervalTu);
+                if (!string.IsNullOrEmpty(info.Security)) UpdateSecurity(info.Bssid, info.Security);
+                if (info.ChannelUtilization.HasValue)
+                    UpdateChannelUtilization(info.Bssid, info.Channel, info.ChannelUtilization, info.StationCount);
+                // Kyvykkyystiedot (HT/VHT/HE, SNR, roaming)
+                UpdatePassiveInfo(info);
+            };
+            scanner.Follow(this);
+            AttachPacketProcessor(scanner.ProcessPacket);
         }
 
         private async void ExpireBlocks()
@@ -133,6 +161,7 @@ namespace WifiAnalyzerPro
             _oui.LoadIfNeeded();
             _apTracker.BeginLearning(TimeSpan.FromMinutes(2));
             _capture.Start();
+            _started = true;
         }
 
         /// <summary>Ottaa muuttuneet asetukset käyttöön ilman uudelleenkäynnistystä.</summary>
@@ -183,6 +212,11 @@ namespace WifiAnalyzerPro
         public void Update()
         {
             if (_cts.IsCancellationRequested) return;
+            if (_started && Environment.TickCount64 >= _nextNetworkCheckMs)
+            {
+                _network.Check();
+                _nextNetworkCheckMs = Environment.TickCount64 + 8000;
+            }
             _apTracker.Update();
             _detection.ProcessDeauthAlerts();
         }
@@ -444,6 +478,7 @@ namespace WifiAnalyzerPro
                 BestChannel       = BestChannel2G,
                 ScanStatus        = GetScanStatusLine(false),
                 ScanOutcome       = _scan.Outcome,
+                MonitorNote       = _capture.MonitorProblem,
                 Language          = L.Language,
                 IsScanRunning     = IsScanRunning,
                 RecentAlerts      = allAlerts.TakeLast(15).ToList(),

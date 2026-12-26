@@ -17,6 +17,8 @@ namespace WifiAnalyzerPro.Tests
         public PacketArrivalEventHandler Arrival;
         public CaptureStoppedEventHandler Stopped;
         public bool Closed;
+        public LinkLayers Link = LinkLayers.Ethernet;
+        public string MonitorError;
 
         public static (ICaptureDevice, FakeDevice) Create()
         {
@@ -33,8 +35,13 @@ namespace WifiAnalyzerPro.Tests
                 case "add_OnCaptureStopped":    Stopped += (CaptureStoppedEventHandler)args[0]; break;
                 case "remove_OnCaptureStopped": Stopped -= (CaptureStoppedEventHandler)args[0]; break;
                 case "Close": Closed = true; break;
-                case "get_LinkType": return LinkLayers.Ethernet;
-                case "get_Name": case "get_Description": return "testikortti";
+                case "Open" when args[0] is DeviceConfiguration { Monitor: MonitorMode.Active }:
+                    if (MonitorError != null) throw new InvalidOperationException(MonitorError);
+                    Link = (LinkLayers)127; break;
+                case "Open": Link = LinkLayers.Ethernet; break;
+                case "get_LinkType": return Link;
+                case "get_Name": return @"\Device\NPF_{AAAA-1}";
+                case "get_Description": return "testikortti";
             }
             return m.ReturnType.IsValueType && m.ReturnType != typeof(void) ? Activator.CreateInstance(m.ReturnType) : null;
         }

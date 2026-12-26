@@ -40,13 +40,20 @@ namespace WifiAnalyzerPro
         internal static Func<byte[], byte[]> Decrypt = data =>
             ProtectedData.Unprotect(data, Entropy, DataProtectionScope.CurrentUser);
 
+        /// <summary>
+        /// Palvelussa avaimet salataan aina koneelle: palvelun omalle tilille salattuja kukaan muu ei saisi auki.
+        /// Tiedoston käyttöoikeudet estävät muita käyttäjiä lukemasta niitä.
+        /// </summary>
+        public static bool RunningAsService { get; set; }
+
         public static bool IsProtected(string value)
             => value != null && value.StartsWith(Prefix, StringComparison.Ordinal);
 
         public static string Protect(string plain, SecretScope scope)
             => string.IsNullOrEmpty(plain) || IsProtected(plain)
                 ? plain
-                : Prefix + Convert.ToBase64String(Encrypt(Encoding.UTF8.GetBytes(plain), scope));
+                : Prefix + Convert.ToBase64String(Encrypt(Encoding.UTF8.GetBytes(plain),
+                    RunningAsService ? SecretScope.LocalMachine : scope));
 
         public static string Unprotect(string value)
             => IsProtected(value)

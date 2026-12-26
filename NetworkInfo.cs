@@ -28,6 +28,24 @@ namespace WifiAnalyzerPro
             return i >= 0 ? ip6.Substring(0, i) : ip6 ?? "";
         }
 
+        /// <summary>Kanava, jolla kone on yhdistettynä Wi-Fiin, tai 0.</summary>
+        public static int GetConnectedChannel()
+        {
+            try
+            {
+                foreach (var itf in ManagedNativeWifi.NativeWifi.EnumerateInterfaces())
+                {
+                    var (result, conn) = ManagedNativeWifi.NativeWifi.GetCurrentConnection(itf.Id);
+                    if (result != ManagedNativeWifi.ActionResult.Success || conn?.Bssid == null) continue;
+                    string bssid = conn.Bssid.ToString();
+                    foreach (var bss in ManagedNativeWifi.NativeWifi.EnumerateBssNetworks())
+                        if (bss.Bssid.ToString() == bssid) return bss.Channel;
+                }
+            }
+            catch { /* Wi-Fi pois päältä tai sovitin monitor-tilassa */ }
+            return 0;
+        }
+
         /// <summary>Tämän koneen omat MAC-osoitteet.</summary>
         public static List<string> GetOwnMacs()
         {

@@ -58,8 +58,12 @@ namespace WifiAnalyzerPro
         /// <summary>Behavioral IDS -anomaliahälytys.</summary>
         public event Action<AnomalyAlert>       AnomalyDetected;
 
-        public ThreatDetectionHub(EngineServices services, BlockEnforcer enforcer, Action<string, string> triggerPcap)
+        public ThreatDetectionHub(EngineServices services, BlockEnforcer enforcer, Action<string, string> triggerPcap,
+            Func<bool> networkChanged = null, Func<bool> networkChanging = null)
         {
+            _networkChanging = networkChanging ?? (() => false);
+            _arpPoison.NetworkChanged = networkChanged;
+            _beaconing.IsKnownService = d => _dpi.Analyze(d).ServiceName != null;
             _services        = services;
             _alerts          = services.Alerts;
             _alertDispatcher = services.Dispatcher;
@@ -73,7 +77,7 @@ namespace WifiAnalyzerPro
             _behavior    = new BehaviorProfiler();
             _threatIntel = new ThreatIntelClient(cfg);
             // blacklist.txt luetaan kerran, jos se löytyy
-            _hiddenNodeTracker = new HiddenNodeTracker(new DpiAnalyzer());
+            _hiddenNodeTracker = new HiddenNodeTracker(_dpi);
             // Inkrementaaliset DPI-tapahtumat → DpiEventOccurred → Program.cs → WebDashboard
             _hiddenNodeTracker.ObservationRecorded += obs =>
             {
@@ -127,17 +131,24 @@ namespace WifiAnalyzerPro
             _hiddenNodeTracker.CaptivePortalThresholdPct = newCfg.CaptivePortalDnsThresholdPct;
         }
 
-        /// <summary>Välittää gateway-IP:n ARP-myrkytys- ja Rogue DHCP -tunnistimille.</summary>
+        private readonly DpiAnalyzer _dpi = new();
+        /// <summary>Kone on siirtymässä toiseen verkkoon, joten sen palvelimia ei vielä tunneta.</summary>
+        private readonly Func<bool>  _networkChanging;
+
+        /// <summary>Verkko vaihtui: edellisen verkon osoitteet eivät päde.</summary>
+        public void OnNetworkChanged(NetworkId network)
+        {
+            _arpPoison.Reset(network.Gateway);
+            _ipv6Monitor.Reset(NetworkInfo.GetDefaultGatewayIpv6());
+        }
+
+        /// <summary>Asettaa tunnetun reitittimen (testit ja käynnistys).</summary>
         public void SetGatewayIp(string gwIp)
         {
             if (string.IsNullOrEmpty(gwIp)) return;
             _arpPoison.SetGateway(gwIp, "");
-
-            // IPv6Monitor tarvitsee IPv6-gatewayn — IPv4-osoitetta ei voi antaa sille.
-            // Etsitään IPv6 default gateway erikseen; jos ei löydy, jätetään tyhjäksi.
             string gwIp6 = NetworkInfo.GetDefaultGatewayIpv6();
-            if (!string.IsNullOrEmpty(gwIp6))
-                _ipv6Monitor?.SetKnownGatewayIpv6(gwIp6);
+            if (!string.IsNullOrEmpty(gwIp6)) _ipv6Monitor.SetKnownGatewayIpv6(gwIp6);
         }
 
         /// <summary>
@@ -303,6 +314,7 @@ namespace WifiAnalyzerPro
             // Rogue DHCP
             mgr.RogueDhcpDetected += alert =>
             {
+                if (_networkChanging()) return;
                 _rogueDhcpAlerts.Enqueue(alert);
                 _alerts.Add("RogueDhcp", alert.ServerMac, alert.Detail);
                 _alertDispatcher?.SendAsync("Rogue DHCP", alert.ServerMac, alert.Detail, 3);
@@ -491,6 +503,7 @@ namespace WifiAnalyzerPro
 
         private void OnRogueRa(RaGuardAlert alert)
         {
+            if (_networkChanging()) return;
             _alerts.Add("RogueRA", alert.SrcMac, alert.Detail);
             _alertDispatcher?.SendAsync("Rogue RA", alert.SrcMac, alert.Detail, 3);
             _correlator.AddIndicator(alert.SrcMac, ThreatIndicator.ArpPoisoning,
@@ -499,6 +512,7 @@ namespace WifiAnalyzerPro
 
         private void OnRogueDhcp6(Dhcp6Alert alert)
         {
+            if (_networkChanging()) return;
             _alerts.Add("RogueDHCPv6", alert.ServerMac, alert.Detail);
             _alertDispatcher?.SendAsync("Rogue DHCPv6", alert.ServerMac, alert.Detail, 3);
             _correlator.AddIndicator(alert.ServerMac, ThreatIndicator.RogueDhcp,

@@ -182,15 +182,17 @@ Ohjelma rajaa tiedoston käyttöoikeudet. `wifi_config.json` ei kuulu versionhal
 
 ### Ajo Windows-palveluna
 
-Asenna ohjelma kansioon, johon vain järjestelmänvalvojat voivat kirjoittaa. Muuten kuka tahansa koneen käyttäjä voisi vaihtaa ohjelman ja saada järjestelmän oikeudet. Järjestelmänvalvojan komentokehotteessa:
+Palvelu käynnistyy Windowsin mukana ja toimii, vaikka kukaan ei ole kirjautunut. Aja järjestelmänvalvojan PowerShellissä ohjelman lähdekansiossa:
 
-```bat
-dotnet publish WiFi_AnaLyz.csproj -c Release -o "C:\Program Files\WifiAnalyzerPro"
-sc create WifiAnalyzerPro binPath= "\"C:\Program Files\WifiAnalyzerPro\WiFi_AnaLyz.exe\" --service"
-sc start WifiAnalyzerPro
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-service.ps1
 ```
 
-Aseta palvelun `wifi_config.json`-tiedostoon `"SecretScope": 1` ennen avainten lisäämistä. Ohjelma rajaa tiedoston oikeudet järjestelmänvalvojille, Windowsille, tiedoston omistajalle ja tilille, jolla ohjelma ajetaan. Avaa dashboard samassa kansiossa komennolla `WiFi_AnaLyz.exe --open-dashboard`.
+Skripti asentaa ohjelman kansioon `C:\Program Files\WifiAnalyzerPro`, johon vain järjestelmänvalvojat voivat kirjoittaa, ja kopioi nykyiset asetuksesi sinne. Hälytyshistoria ja laitteiden nimet eivät siirry. Avaa dashboard samassa kansiossa komennolla `WiFi_AnaLyz.exe --open-dashboard`.
+
+- **Päivitys:** aja sama skripti uudelleen. Palvelun asetukset säilyvät.
+- **Poisto:** `scripts\uninstall-service.ps1`. Lisää `-RemoveFiles`, jos haluat poistaa myös asetukset ja historian.
+- **Virheet:** Windows käynnistää palvelun uudelleen, jos se kaatuu. Lokit ovat kansiossa `logs`.
 
 ### Automaattinen esto
 
@@ -203,9 +205,28 @@ Oletuksena ohjelma vain suosittelee estoja (`"EnforcementMode": 1`). Kun arvo on
 
 Lisää laitteet, joita ei saa koskaan estää, `"ProtectedMacs"`-listaan. Käytä reitittimelle `https://`-osoitetta ja aseta `RouterCertSha256`, jos varmenne on itse allekirjoitettu. OPNsenseen on luotava alias `wifi_blacklist` etukäteen.
 
+Kokeile estoa ennen kuin otat sen käyttöön. `--diagnose` tarkistaa yhteyden ja tunnukset, ja `--test-block` katkaisee yhden laitteen yhteyden 30 sekunniksi ja palauttaa sen:
+
+```bash
+WiFi_AnaLyz.exe --test-block AA:BB:CC:DD:EE:FF
+```
+
+Tuettuja ovat Unifi (UniFi OS -laitteet ja erillinen ohjain), pfSense ja OPNsense. Operaattorien reitittimissä ei ole tarvittavaa rajapintaa.
+
 ### Monitor-tila
 
-Windows antaa ohjelmalle oletuksena vain tämän koneen oman liikenteen. Beacon-, probe-, deauth- ja EAPOL-kehykset näkyvät vain monitor-tilassa: aseta `"EnableMonitorMode": true`. Se vaatii tukevan sovittimen ja Npcapin "raw 802.11" -asetuksen, ja sovittimen oma Wi-Fi-yhteys katkeaa siksi aikaa. Dashboardin sensorikattavuus näyttää, mitä ohjelma kulloinkin näkee.
+Windows antaa ohjelmalle oletuksena vain tämän koneen oman liikenteen. Deauth-, EAPOL- ja honeypot-kortit tarvitsevat monitor-tilan. Tarkista ensin, onnistuuko se koneellasi:
+
+```bash
+WiFi_AnaLyz.exe --diagnose
+```
+
+1. Asenna Npcap valinnalla *Support raw 802.11 traffic (and monitor mode)*.
+2. Aseta `"EnableMonitorMode": true` ja käynnistä ohjelma uudelleen.
+
+Monitor-tilassa oleva sovitin ei voi olla samalla verkossa. Käytä mieluiten toista, monitor-tilaa tukevaa USB-sovitinta: ohjelma valitsee ensisijaisesti sovittimen, jolla ei olla verkossa. Voit myös nimetä sen (`"MonitorAdapter": "Wi-Fi 2"`). Tämän koneen omaa liikennettä (DNS, ARP, uhkatiedustelu) ei silloin analysoida, ellei `EnableHostSensor` tai `EnableNetworkSensor` ole päällä.
+
+Sovitin kuulee yhtä kanavaa kerrallaan. Oletuksena se on oman verkkosi kanava, ja sen voi vaihtaa asetuksella `MonitorChannel`. Jos monitor-tila ei käynnisty, kortit kertovat syyn.
 
 ### OUI-tietokanta (valinnainen)
 

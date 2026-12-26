@@ -143,6 +143,9 @@
   <data name="mail_target" xml:space="preserve"><value>Target</value></data>
   <data name="malicious" xml:space="preserve"><value>Malicious</value></data>
   <data name="max_folder_mb" xml:space="preserve"><value>Max folder size (MB)</value></data>
+  <data name="monitor_failed" xml:space="preserve"><value>Not monitored: monitor mode did not start ({0})</value></data>
+  <data name="monitor_unsupported" xml:space="preserve"><value>Not monitored: adapter {0} does not support monitor mode</value></data>
+  <data name="monitor_wrong_type" xml:space="preserve"><value>the adapter does not provide 802.11 frames, link type {0}</value></data>
   <data name="msg_address_conflict" xml:space="preserve"><value>{0} and {1} both use {2}. Often one device on both cable and Wi-Fi, or a duplicate static address.</value></data>
   <data name="msg_arp_conflict" xml:space="preserve"><value>ARP conflict: {0} and {1} both claim {2}</value></data>
   <data name="msg_arp_flood" xml:space="preserve"><value>Gratuitous ARP flood: {0} sent {1} grARPs in 30 s — likely arpspoof/ettercap</value></data>

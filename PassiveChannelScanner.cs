@@ -90,6 +90,7 @@ namespace WifiAnalyzerPro
                 CaptureActive  = engine.IsCapturing;
             }
             engine.CaptureStateChanged += Update;
+            engine.GatewayChanged      += SetKnownGateway;
             Update();
         }
 
@@ -262,8 +263,13 @@ namespace WifiAnalyzerPro
         {
             if (off + 30 > data.Length) return;
 
-            string bssid = FormatMac(data, off + 16);
-            string srcMac = FormatMac(data, off + 10);
+            // Osoitteiden järjestys riippuu suunnasta: ToDS = laitteelta tukiasemalle, FromDS = tukiasemalta laitteelle
+            bool toDs = (fc1 & 0x01) != 0, fromDs = (fc1 & 0x02) != 0;
+            string addr1 = FormatMac(data, off + 4), addr2 = FormatMac(data, off + 10), addr3 = FormatMac(data, off + 16);
+            if (toDs && fromDs) return; // tukiasemien välinen linkki
+            string bssid  = toDs ? addr1 : fromDs ? addr2 : addr3;
+            string srcMac = fromDs ? addr3 : addr2;
+            string client = fromDs ? addr1 : addr2;
 
             // 802.11 LLC/SNAP offset: MAC(24) + [QoS(2)] → LLC alkaa tässä
             bool isQos = (subtype & 0x8) != 0;
@@ -286,7 +292,7 @@ namespace WifiAnalyzerPro
             // — emme parssi EAPOL-Key-kenttiä kryptografisten arvojen osalta.
             if (etherType == 0x888E)
             {
-                EapolFrameDetected?.Invoke(srcMac, bssid);
+                EapolFrameDetected?.Invoke(client, bssid);
                 return;
             }
 
@@ -484,7 +490,7 @@ namespace WifiAnalyzerPro
 
                 int rssi = -100;
                 int frequencyMhz = 0;
-                int fieldOff = 8;
+                int fieldOff = FrameCapabilityParser.RadiotapFieldsStart(data, rtLen);
 
                 for (int bit = 0; bit < fieldSizes.Length; bit++)
                 {

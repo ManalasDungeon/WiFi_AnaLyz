@@ -91,6 +91,7 @@ namespace WifiAnalyzerPro
                 string reason;
                 if (IsCapturing)
                 {
+                    FollowChannel();
                     long packets = _adapterPackets(_device.Name);
                     if (frames != _checkedFrames)
                     {
@@ -217,23 +218,7 @@ namespace WifiAnalyzerPro
             _device = _selectDevice()
                 ?? throw new InvalidOperationException(L.T("capture_no_adapter"));
 
-            bool monitor = false;
-            if (_cfg.EnableMonitorMode)
-            {
-                try
-                {
-                    _device.Open(new DeviceConfiguration
-                    {
-                        Mode = DeviceModes.Promiscuous, ReadTimeout = 1000, Monitor = MonitorMode.Active
-                    });
-                    monitor = true;
-                }
-                catch (Exception ex)
-                {
-                    AppLogger.Log($"[Engine] Monitor-tila ei onnistunut, jatketaan ilman: {ex.Message}");
-                    try { _device.Close(); } catch { }
-                }
-            }
+            bool monitor = _cfg.EnableMonitorMode && TryOpenMonitor();
             if (!monitor) _device.Open(DeviceModes.Promiscuous, 1000);
 
             CaptureLinkType = (int)_device.LinkType;
@@ -243,28 +228,107 @@ namespace WifiAnalyzerPro
             AppLogger.Log($"[Engine] Kaappaus: {CaptureStatus}");
         }
 
+        // ── Monitor-tila ──────────────────────────────────────────
+
+        private const int LinkType80211 = 127;
+        private volatile Func<string> _monitorProblem = () => "";
+        private string _monitorAdapter;   // sovitin, joka on nyt monitor-tilassa
+        private int    _channel, _ownChannel;
+
+        /// <summary>Miksi monitor-tila ei toimi, vaikka se on asetettu päälle. Tyhjä, jos kaikki on kunnossa.</summary>
+        public string MonitorProblem => _cfg.EnableMonitorMode ? _monitorProblem() : "";
+
+        /// <summary>Kanava luetaan ennen monitor-tilaa, koska yhteys katkeaa sen alkaessa.</summary>
+        internal Func<int> ReadOwnChannel { get; set; } = NetworkInfo.GetConnectedChannel;
+
+        private bool TryOpenMonitor()
+        {
+            string name = _device.Description ?? _device.Name;
+            string id   = AdapterId(_device.Name);
+            if (WlanHelper.SupportsMonitor(id) == false)
+            {
+                _monitorProblem = () => L.F("monitor_unsupported", name);
+                AppLogger.Log($"[Monitor] {MonitorProblem}");
+                return false;
+            }
+            int own = ReadOwnChannel();
+            if (own > 0) _ownChannel = own;
+            try
+            {
+                _device.Open(new DeviceConfiguration
+                {
+                    Mode = DeviceModes.Promiscuous, ReadTimeout = 1000, Monitor = MonitorMode.Active
+                });
+                _monitorAdapter = id;
+                if ((int)_device.LinkType != LinkType80211)
+                    throw new InvalidOperationException(L.F("monitor_wrong_type", (int)_device.LinkType));
+                _monitorProblem = () => "";
+                _channel = 0;
+                FollowChannel();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                string error = ex.Message.Split('\n')[0].Trim();
+                _monitorProblem = () => L.F("monitor_failed", error);
+                AppLogger.Log($"[Monitor] {MonitorProblem}");
+                try { _device.Close(); } catch { }
+                LeaveMonitor();
+                return false;
+            }
+        }
+
         /// <summary>
-        /// Valitsee aktiivisen WLAN-sovittimen. Pelkkä nimihaku osui helposti
-        /// "Microsoft Wi-Fi Direct Virtual Adapter" -sovittimeen, jossa ei kulje liikennettä.
+        /// Kuuntelee oman verkon kanavaa, koska sovitin kuulee vain yhtä kerrallaan.
+        /// Toisella sovittimella yhteys säilyy ja oma verkko voi vaihtaa kanavaa kesken kaiken.
         /// </summary>
-        private static ICaptureDevice SelectWifiDevice()
+        private void FollowChannel()
+        {
+            if (_monitorAdapter == null) return;
+            int own = ReadOwnChannel();
+            if (own > 0) _ownChannel = own;
+            int wanted = _cfg.MonitorChannel > 0 ? _cfg.MonitorChannel : _ownChannel;
+            if (wanted <= 0 || wanted == _channel) return;
+            WlanHelper.SetChannel(_monitorAdapter, wanted);
+            _channel = wanted; // epäonnistunutta ei yritetä joka kierroksella uudelleen
+        }
+
+        private void LeaveMonitor()
+        {
+            string id = _monitorAdapter;
+            _monitorAdapter = null;
+            if (id != null) WlanHelper.RestoreManaged(id);
+        }
+
+        /// <summary>Npcapin laitenimestä sovittimen GUID: \\Device\\NPF_{GUID}.</summary>
+        internal static string AdapterId(string deviceName)
+        {
+            int start = (deviceName ?? "").IndexOf('{'), end = (deviceName ?? "").IndexOf('}');
+            return start >= 0 && end > start ? deviceName.Substring(start + 1, end - start - 1) : "";
+        }
+
+        /// <summary>
+        /// Valitsee WLAN-sovittimen. Tavallisesti se on yhdistetty sovitin. Monitor-tilassa se on
+        /// asetuksissa nimetty tai se, jolla EI olla verkossa, jotta oma yhteys säilyy.
+        /// Pelkkä nimihaku osui helposti "Microsoft Wi-Fi Direct Virtual Adapter" -sovittimeen, jossa ei kulje liikennettä.
+        /// </summary>
+        private ICaptureDevice SelectWifiDevice()
         {
             // Uusi luettelo joka kerta: valmiiksi haettu ei huomaa irrotettua tai lisättyä sovitinta
             var devices = CaptureDeviceList.New();
             if (devices.Count < 1) throw new InvalidOperationException(L.T("capture_no_npcap"));
             try
             {
-                var wlanIds = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
-                    .Where(n => n.NetworkInterfaceType ==
-                                System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211)
-                    .OrderByDescending(n => n.OperationalStatus ==
-                                System.Net.NetworkInformation.OperationalStatus.Up)
-                    .ThenByDescending(n => n.GetIPProperties().GatewayAddresses.Count)
-                    .Select(n => n.Id);
-                foreach (string id in wlanIds)
+                var wlans = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                    .Where(n => n.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211 &&
+                                !n.Description.Contains("virtual", StringComparison.OrdinalIgnoreCase))
+                    .Select(n => new WlanAdapter(n.Id, n.Name, n.Description,
+                        n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up,
+                        n.GetIPProperties().GatewayAddresses.Count > 0));
+                foreach (var a in Order(wlans, _cfg.EnableMonitorMode, _cfg.MonitorAdapter))
                 {
                     var match = devices.FirstOrDefault(d =>
-                        (d.Name ?? "").Contains(id, StringComparison.OrdinalIgnoreCase));
+                        (d.Name ?? "").Contains(a.Id, StringComparison.OrdinalIgnoreCase));
                     if (match != null) return match;
                 }
             }
@@ -276,6 +340,18 @@ namespace WifiAnalyzerPro
                        (Has(d, "wi-fi") || Has(d, "wlan") || Has(d, "wireless")) &&
                        !Has(d, "virtual") && !Has(d, "direct"))
                    ?? devices.FirstOrDefault(d => !Has(d, "loopback"));
+        }
+
+        internal sealed record WlanAdapter(string Id, string Name, string Description, bool IsUp, bool HasGateway);
+
+        internal static List<WlanAdapter> Order(IEnumerable<WlanAdapter> adapters, bool monitor, string wanted)
+        {
+            if (!monitor)
+                return adapters.OrderByDescending(a => a.IsUp).ThenByDescending(a => a.HasGateway).ToList();
+            bool Named(WlanAdapter a) => !string.IsNullOrWhiteSpace(wanted) &&
+                (string.Equals(a.Name, wanted.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                 a.Description.Contains(wanted.Trim(), StringComparison.OrdinalIgnoreCase));
+            return adapters.OrderByDescending(Named).ThenBy(a => a.HasGateway).ToList();
         }
 
         public void AttachPacketProcessor(Action<byte[], DateTime> processor)
@@ -323,6 +399,7 @@ namespace WifiAnalyzerPro
             try { device.StopCapture(); } catch { }
             try { device.Close(); } catch { }
             try { (device as IDisposable)?.Dispose(); } catch { }
+            LeaveMonitor();
         }
     }
 }

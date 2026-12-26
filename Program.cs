@@ -50,14 +50,30 @@ namespace WifiAnalyzerPro
             FitCol("SSID", 19) + "| CH | BAND  |RSSI BAR  |RSSI| Q |INT|TR| " +
             FitCol("Vendor", 16) + "|Jitter| Score | Trendi | Sec";
 
+        /// <summary>Kopioi asetukset palvelulle niin, että se saa avaimet auki omalla tilillään.</summary>
+        private static void CopyConfigForService(WifiConfig cfg, string configError, string target)
+        {
+            if (configError != null)
+            {
+                Console.WriteLine($"Asetuksia ei kopioitu: {configError}");
+                Environment.ExitCode = 1;
+                return;
+            }
+            cfg.SecretScope = SecretScope.LocalMachine;
+            foreach (string name in cfg.UnreadableSecrets.Keys)
+                Console.WriteLine($"Avainta {name} ei voitu purkaa, kirjoita se uudelleen palvelun asetuksiin.");
+            cfg.UnreadableSecrets.Clear();
+            WifiConfigLoader.Save(cfg, target);
+            Console.WriteLine($"Asetukset kopioitu: {target}");
+        }
+
         /// <summary>Avaa käynnissä olevan ohjelman tai palvelun dashboardin selaimeen kirjautuneena.</summary>
         private static void OpenDashboard(WifiConfig cfg)
         {
             if (string.IsNullOrEmpty(cfg.DashboardToken))
             {
                 Console.WriteLine(cfg.UnreadableSecrets.ContainsKey(nameof(WifiConfig.DashboardToken))
-                    ? "Dashboardin tunnusta ei voi purkaa tällä Windows-tilillä. Palvelukäytössä aseta \"SecretScope\": 1 " +
-                      "ja oma DashboardToken, ja käynnistä palvelu uudelleen."
+                    ? "Dashboardin tunnusta ei voi purkaa tällä Windows-tilillä."
                     : "Dashboardilla ei ole vielä tunnusta. Käynnistä ohjelma ensin.");
                 return;
             }
@@ -122,7 +138,18 @@ namespace WifiAnalyzerPro
             System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
             var    cfg   = WifiConfigLoader.Load();
             string configError = WifiConfigLoader.LastError;
-            if (Array.IndexOf(args ?? Array.Empty<string>(), "--open-dashboard") >= 0) { OpenDashboard(cfg); return; }
+            args ??= Array.Empty<string>();
+            if (Array.IndexOf(args, "--open-dashboard") >= 0) { OpenDashboard(cfg); return; }
+            if (Array.IndexOf(args, "--diagnose") >= 0)       { Diagnostics.Run(cfg, configError); return; }
+            int copy = Array.IndexOf(args, "--copy-config"), test = Array.IndexOf(args, "--test-block");
+            if (copy >= 0 && copy + 1 < args.Length)          { CopyConfigForService(cfg, configError, args[copy + 1]); return; }
+            if (test >= 0)                                    { Diagnostics.TestBlock(cfg, test + 1 < args.Length ? args[test + 1] : ""); return; }
+            if (Diagnostics.ServiceState() == "Running")
+            {
+                Console.WriteLine("Wi-Fi Analyzer Pro on jo käynnissä Windows-palveluna.");
+                Console.WriteLine("Avaa dashboard palvelun kansiossa: WiFi_AnaLyz.exe --open-dashboard");
+                return;
+            }
             WifiConfigLoader.EnsureDashboardToken(cfg, save: configError == null);
             string gwIp  = NetworkInfo.GetDefaultGateway();
             string logDir = string.IsNullOrWhiteSpace(cfg.SaveDirectory) ? "." : cfg.SaveDirectory;
@@ -184,6 +211,7 @@ namespace WifiAnalyzerPro
                 string saveDir = string.IsNullOrWhiteSpace(cfg.SaveDirectory) ? "." : cfg.SaveDirectory;
                 engine.LoadHistoryFromReport(Path.Combine(saveDir, "wifi_data.json"));
                 speedMonitor.Start(gwIp, cfg);
+                engine.GatewayChanged += speedMonitor.SetGateway;
                 deviceScanner.StartMdnsListener();
                 webDashboard.Start();
                 // Avaa selain automaattisesti käynnistyksen yhteydessä
@@ -203,17 +231,6 @@ namespace WifiAnalyzerPro
                 // Konfiguraation hot-reload
                 using var cfgWatcher = new WifiConfigWatcher("wifi_config.json",
                     newCfg => { engine.ApplyConfig(newCfg); webDashboard.ApplyConfig(newCfg); });
-
-                passiveScanner.BeaconReceived += info =>
-                {
-                    if (info.BeaconIntervalTu > 0) engine.UpdateBeaconInterval(info.Bssid, info.BeaconIntervalTu);
-                    if (!string.IsNullOrEmpty(info.Security)) engine.UpdateSecurity(info.Bssid, info.Security);
-                    if (info.ChannelUtilization.HasValue)
-                        engine.UpdateChannelUtilization(info.Bssid, info.Channel,
-                            info.ChannelUtilization, info.StationCount);
-                    // Kyvykkyystiedot (HT/VHT/HE, SNR, roaming) — tallennetaan kokonaisena
-                    engine.UpdatePassiveInfo(info);
-                };
 
                 // ── SensorManager: konfiguroi sensoritilat ──────────────
 
@@ -239,12 +256,13 @@ namespace WifiAnalyzerPro
                 {
                     var netSensor = new NetworkSensor();
                     netSensor.SetKnownGateway(gwIp);
+                    engine.GatewayChanged += netSensor.SetKnownGateway;
                     sensorMgr.Add(netSensor);
                     AppLogger.Log($"[Program] Verkkosensori lisätty: {cfg.NetworkSensorInterface}");
                 }
 
                 // Kytkee kaikki sensorien tapahtumat engineen
-                passiveScanner.Follow(engine);
+                engine.AttachPassiveScanner(passiveScanner);
                 passiveScanner.AnalyzeEthernet = !cfg.EnableHostSensor;
                 engine.AttachSensorEvents(sensorMgr);
 
@@ -276,8 +294,6 @@ namespace WifiAnalyzerPro
                         ? $"[Honeypot] SoftAP käynnistyi: {softApSsid ?? "Free_Public_WiFi"}"
                         : "[Honeypot] SoftAP käynnistys epäonnistui (vaatii Admin-oikeudet)");
                 }
-
-                engine.AttachPacketProcessor((data, ts) => passiveScanner.ProcessPacket(data, ts));
 
                 Console.Clear();
                 Console.WriteLine($"Wi-Fi Analyzer Pro | Ctrl+C lopettaa | RSSI-raja: {cfg.RssiAlertThreshold} dBm | Dashboard: {webDashboard.Status}");

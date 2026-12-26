@@ -37,7 +37,7 @@
     <EmbeddedResource Include="Dashboard\dashboard.js" LogicalName="dashboard.js" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="oui.csv">
+    <Content Include="oui.csv;detector_rules.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <!-- Asetustiedosto ei ole versionhallinnassa, joten se saa puuttua -->

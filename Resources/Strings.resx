@@ -143,6 +143,9 @@
   <data name="mail_target" xml:space="preserve"><value>Kohde</value></data>
   <data name="malicious" xml:space="preserve"><value>Haitallinen</value></data>
   <data name="max_folder_mb" xml:space="preserve"><value>Maks. hakemistokoko (Mt)</value></data>
+  <data name="monitor_failed" xml:space="preserve"><value>Ei valvota: monitor-tila ei käynnistynyt ({0})</value></data>
+  <data name="monitor_unsupported" xml:space="preserve"><value>Ei valvota: sovitin {0} ei tue monitor-tilaa</value></data>
+  <data name="monitor_wrong_type" xml:space="preserve"><value>sovitin ei anna 802.11-kehyksiä, linkkityyppi {0}</value></data>
   <data name="msg_address_conflict" xml:space="preserve"><value>{0} ja {1} käyttävät molemmat osoitetta {2}. Usein sama laite kaapelilla ja Wi-Fillä tai päällekkäinen kiinteä osoite.</value></data>
   <data name="msg_arp_conflict" xml:space="preserve"><value>ARP-ristiriita: {0} ja {1} väittävät molemmat osoitetta {2}</value></data>
   <data name="msg_arp_flood" xml:space="preserve"><value>GratuitousARP-tulva: {0} lähetti {1} grARP:ia 30 s aikana — todennäköinen arpspoof/ettercap</value></data>

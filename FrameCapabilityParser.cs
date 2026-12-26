@@ -20,6 +20,14 @@ namespace WifiAnalyzerPro
     {
         // ── Radiotap ─────────────────────────────────────────────────
 
+        /// <summary>Radiotap-kenttien alku. Bitti 31 kertoo, että niiden edellä on lisää bittikarttoja.</summary>
+        internal static int RadiotapFieldsStart(byte[] data, int rtLen)
+        {
+            int off = 4;
+            while (off + 4 <= rtLen && off + 4 <= data.Length && (data[off + 3] & 0x80) != 0) off += 4;
+            return off + 4;
+        }
+
         /// <summary>
         /// Parsii radiotap-otsikosta Rate (bit 2) ja Noise (bit 6) perusparserin
         /// jälkeen. Perusparseri hoitaa TSFT (0), Flags (1), Channel (3), Signal (5).
@@ -49,7 +57,7 @@ namespace WifiAnalyzerPro
 
             double? rate  = null;
             int?    noise = null;
-            int     off   = 8; // radiotap-otsikko alkaa tavusta 0, data alkaa tavusta 8
+            int     off   = RadiotapFieldsStart(data, rtLen);
 
             for (int bit = 0; bit < sizes.Length; bit++)
             {

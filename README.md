@@ -185,15 +185,17 @@ The app limits the file's permissions. `wifi_config.json` is excluded from versi
 
 ### Running as a Windows service
 
-Install the app in a folder that only administrators can write to. Otherwise any user of the computer could replace the program and gain system rights. In an administrator command prompt:
+The service starts with Windows and works when nobody is signed in. Run this in an administrator PowerShell in the source folder:
 
-```bat
-dotnet publish WiFi_AnaLyz.csproj -c Release -o "C:\Program Files\WifiAnalyzerPro"
-sc create WifiAnalyzerPro binPath= "\"C:\Program Files\WifiAnalyzerPro\WiFi_AnaLyz.exe\" --service"
-sc start WifiAnalyzerPro
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-service.ps1
 ```
 
-Set `"SecretScope": 1` in the service's `wifi_config.json` before adding keys. The app limits the file's permissions to administrators, Windows, the file's owner and the account that runs the app. Open the dashboard with `WiFi_AnaLyz.exe --open-dashboard` in the same folder.
+The script installs the app in `C:\Program Files\WifiAnalyzerPro`, where only administrators can write, and copies your current settings there. Alert history and device names are not copied. Open the dashboard with `WiFi_AnaLyz.exe --open-dashboard` in that folder.
+
+- **Update:** run the same script again. The service keeps its settings.
+- **Remove:** `scripts\uninstall-service.ps1`. Add `-RemoveFiles` to delete the settings and history too.
+- **Errors:** Windows restarts the service if it crashes. Logs are in the `logs` folder.
 
 ### Automatic blocking
 
@@ -206,9 +208,28 @@ The default mode only recommends blocks (`"EnforcementMode": 1`). With `"Enforce
 
 List devices that must never be blocked in `"ProtectedMacs"`. Use an `https://` router address and set `RouterCertSha256` if the certificate is self-signed. For OPNsense, create the alias `wifi_blacklist` first.
 
+Try blocking before you turn it on. `--diagnose` checks the connection and credentials, and `--test-block` cuts one device off for 30 seconds and then restores it:
+
+```bash
+WiFi_AnaLyz.exe --test-block AA:BB:CC:DD:EE:FF
+```
+
+Unifi (UniFi OS devices and the standalone controller), pfSense and OPNsense are supported. Routers from internet providers lack the required API.
+
 ### Monitor mode
 
-By default Windows only gives the app this computer's own traffic. Beacon, probe, deauth and EAPOL frames are visible only in monitor mode: set `"EnableMonitorMode": true`. It needs a supported adapter and Npcap's "raw 802.11" option, and the adapter's own Wi-Fi connection drops while it is active. The sensor coverage panel on the dashboard shows what the app can currently see.
+By default Windows only gives the app this computer's own traffic. The deauth, EAPOL and honeypot cards need monitor mode. Check first whether your computer supports it:
+
+```bash
+WiFi_AnaLyz.exe --diagnose
+```
+
+1. Install Npcap with *Support raw 802.11 traffic (and monitor mode)*.
+2. Set `"EnableMonitorMode": true` and restart the app.
+
+An adapter in monitor mode cannot be connected to a network. A second USB adapter that supports monitor mode is best: the app prefers an adapter that is not online. You can also name it (`"MonitorAdapter": "Wi-Fi 2"`). This computer's own traffic (DNS, ARP, threat intelligence) is then not analysed unless `EnableHostSensor` or `EnableNetworkSensor` is on.
+
+An adapter hears one channel at a time. The default is your own network's channel; change it with `MonitorChannel`. If monitor mode does not start, the cards show why.
 
 ### OUI Database (optional)
 
