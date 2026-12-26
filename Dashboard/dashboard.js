@@ -10,6 +10,8 @@ if(typeof Chart==='undefined'){
 }
 var enc=function(s){return String(s===undefined||s===null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c];});};
 
+// Luvut HTML:ään: muu kuin luku ei pääse läpi
+var num=function(v){return Number(v)||0;};
 var state=JSON.parse(ge('__initial').textContent);
 var alerts=JSON.parse(ge('__alerts').textContent);
 
@@ -187,10 +189,10 @@ function renderTable(aps){
   var frag=document.createDocumentFragment();
   srt.forEach(function(ap){
     var bssid=ap.Bssid||'';
-    var pct=barPct(ap.Rssi),bc=rssiCol(ap.Rssi),g=ap.Grade||'F';
-    var intv=(ap.CoChannelCount||0)+(ap.AdjacentOverlapCount||0);
+    var pct=num(barPct(ap.Rssi)),bc=rssiCol(ap.Rssi),g=enc(ap.Grade||'F');
+    var intv=num(ap.CoChannelCount)+num(ap.AdjacentOverlapCount);
     var intcls=intv>=4?'error':intv>=2?'warn':'muted';
-    var util=ap.ChannelUtilization!=null?ap.ChannelUtilization+'%':'--';
+    var util=ap.ChannelUtilization!=null?num(ap.ChannelUtilization)+'%':'--';
     var trend=ap.SignalTrend>1.5?'\u2191 +'+ap.SignalTrend.toFixed(1):ap.SignalTrend<-1.5?'\u2193 '+ap.SignalTrend.toFixed(1):'\u2192';
     var trcls=ap.SignalTrend>1.5?'success':ap.SignalTrend<-1.5?'error':'muted';
     var mesh=ap.MeshNote?(' <span class=\'muted small\'>'+enc(ap.MeshNote)+'</span>'):'';
@@ -205,8 +207,8 @@ function renderTable(aps){
     }
     prevRssi[bssid]=ap.Rssi;
     tr.innerHTML=
-      '<td>'+connStar+enc(ap.Ssid||'(piilotettu)')+mesh+'</td>'+
-      '<td class=\'mono grade-'+g+'\'>'+ap.Rssi+' dBm</td>'+
+      '<td>'+connStar+enc(ap.Ssid||'{{hidden_ssid}}')+mesh+'</td>'+
+      '<td class=\'mono grade-'+g+'\'>'+num(ap.Rssi)+' dBm</td>'+
       '<td><div class=\'rssi-wrap\'><div class=\'rssi-bar\' style=\'width:'+pct+'%;background:'+bc+'\'></div></div></td>'+
       '<td><canvas class=\'spark\' width=\'60\' height=\'22\' data-bssid=\''+enc(bssid)+'\'></canvas></td>'+
       '<td>'+enc(String(ap.Channel||'?'))+'</td>'+
@@ -304,6 +306,7 @@ function updateSpeed(sp){
 }
 
 function render(d){
+  (d.Networks||[]).forEach(function(a){if(a.Ssid==='<piilotettu>')a.Ssid='{{hidden_ssid}}';});
   if(!d)return;
   var aps=d.Networks||[];
   aps.forEach(function(a){pushH(a.Bssid,a.Rssi);});
@@ -392,7 +395,7 @@ function renderDeauthPanel(events){
     return '<div class="sec-row"><span class="sec-ts">'+t+'</span>'+
       '<span class="sec-lbl '+cls+'">'+lbl+'</span>'+
       '<span class="sec-detail">'+enc(e.SenderBssid||'')+' → '+enc(e.TargetMac||'')+
-      ' ('+enc(e.ReasonText||'Reason '+e.ReasonCode)+')</span></div>';
+      ' ('+enc(e.ReasonText||'Reason '+num(e.ReasonCode))+')</span></div>';
   }).join('');
 }
 
@@ -542,11 +545,11 @@ function renderTiPanel(status, hits){
     if(h.Org)        x.push('<span style="opacity:.8;font-size:.8em">'+enc(h.Org)+'</span>');
     if(h.BgpPrefix)  x.push('<span style="opacity:.7;font-size:.8em">BGP:'+enc(h.BgpPrefix)+'</span>');
     if(h.IsTor)      x.push('<span style="background:#b91c1c;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em">TOR</span>');
-    if(h.VtMalicious>0) x.push('<span style="background:#b45309;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em">VT '+h.VtMalicious+'/'+h.VtTotal+'</span>');
-    if(h.PulseCount>0)  x.push('<span style="background:#0f766e;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em">OTX '+h.PulseCount+'</span>');
-    if(h.AbuseScore>0)  x.push('<span style="background:#be123c;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em">Abuse '+h.AbuseScore+'%</span>');
+    if(h.VtMalicious>0) x.push('<span style="background:#b45309;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em">VT '+num(h.VtMalicious)+'/'+num(h.VtTotal)+'</span>');
+    if(h.PulseCount>0)  x.push('<span style="background:#0f766e;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em">OTX '+num(h.PulseCount)+'</span>');
+    if(h.AbuseScore>0)  x.push('<span style="background:#be123c;color:#fff;padding:1px 5px;border-radius:3px;font-size:.75em">Abuse '+num(h.AbuseScore)+'%</span>');
     var hops='' ;
-    if(h.Hops&&h.Hops.length){ hops='<div style="font-size:.72em;color:#94a3b8;margin-top:2px">'+h.Hops.map(function(hop){ var ms=hop.Ms<0?'*':(hop.Ms.toFixed(0)+'ms'); return hop.Ttl+'. '+enc(hop.Host||hop.Ip)+' '+ms; }).join(' &rarr; ')+'</div>'; }
+    if(h.Hops&&h.Hops.length){ hops='<div style="font-size:.72em;color:#94a3b8;margin-top:2px">'+h.Hops.map(function(hop){ var ms=hop.Ms<0?'*':(hop.Ms.toFixed(0)+'ms'); return num(hop.Ttl)+'. '+enc(hop.Host||hop.Ip)+' '+ms; }).join(' &rarr; ')+'</div>'; }
     var lvl=h.Level==='Malicious'?'{{malicious}}':h.IsLowRisk?'{{low_risk}}':'{{suspicious}}';
     d.innerHTML='<div>'+t+'  <b>'+lvl+'</b>  '+(h.ProcessName?enc(h.ProcessName)+' &rarr; ':'')+enc(h.ServerName?h.ServerName+' ('+h.Domain+')':h.Domain||'')+'  <span style="opacity:.6">'+enc(h.Source||'')+'</span></div>'+
       (x.length?'<div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:2px">'+x.join('')+'</div>':'' )+hops;
@@ -856,13 +859,13 @@ function openApModal(ssid,bssid,rssi,grade,security,vendor,channel,phy,pmf,k11r,
   var html='<table><tr><th>{{field}}</th><th>{{value}}</th></tr>'
     +'<tr><td>BSSID</td><td><code>'+enc(bssid||'')+'</code></td></tr>'
     +'<tr><td>SSID</td><td>'+enc(ssid||'')+'</td></tr>'
-    +'<tr><td>{{signal}}</td><td>'+rssi+' dBm — <b>'+enc(grade||'?')+'</b></td></tr>'
+    +'<tr><td>{{signal}}</td><td>'+num(rssi)+' dBm — <b>'+enc(grade||'?')+'</b></td></tr>'
     +'<tr><td>{{encryption}}</td><td>'+enc(security||'')+'</td></tr>'
     +'<tr><td>{{vendor}}</td><td>'+enc(vendor||'')+'</td></tr>'
     +'<tr><td>{{channel_phy}}</td><td>'+enc(String(channel||''))+' / '+enc(phy||'')+'</td></tr>'
     +'<tr><td>PMF</td><td>'+(pmf?'<span style="color:var(--success)">✓</span>':'<span style="color:var(--error)">✗</span>')+'</td></tr>'
     +'<tr><td>802.11r</td><td>'+(k11r?'✓':'–')+'</td></tr>'
-    +(stationCount>0?'<tr><td>{{devices}}</td><td>'+stationCount+'</td></tr>':'')
+    +(stationCount>0?'<tr><td>{{devices}}</td><td>'+num(stationCount)+'</td></tr>':'')
     +'</table>';
   openModal(enc(ssid||bssid||'AP'),html);
 }
@@ -876,7 +879,7 @@ function renderSsidChangePanel(alerts){
     var ssids=(a.SeenSsids||[]).map(function(s){return'<code>'+enc(s)+'</code>';}).join(', ');
     return '<div class=\"sec-row ssid-change-row\">'
       +'<span class=\"sec-ts\">'+t+'</span>'
-      +'<span class=\"sec-lbl\">'+a.ChangesPerMin+'x/min</span>'
+      +'<span class=\"sec-lbl\">'+num(a.ChangesPerMin)+'x/min</span>'
       +'<span class=\"sec-detail\"><code>'+enc(a.Bssid||'')+'</code> \u2192 '+ssids+'</span>'
       +'</div>';
   }).join('');
