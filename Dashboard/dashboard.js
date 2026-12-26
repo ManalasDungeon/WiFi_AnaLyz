@@ -429,7 +429,7 @@ function updateForensicPanels(d){
   if(d.Coverage&&!d.Coverage.Has80211Management){
     [['deauth-list',d.RecentDeauths],['eapol-list',d.EapolSummary],['honeypot-list',d.HoneypotEvents]].forEach(function(p){
       var el=ge(p[0]);
-      if(el&&!(p[1]||[]).length)el.innerHTML='<div class="sec-row muted">{{needs_monitor}}</div>';
+      if(el&&!(p[1]||[]).length)el.innerHTML='<div class="sec-row muted">'+(d.MonitorNote?enc(d.MonitorNote):'{{needs_monitor}}')+'</div>';
     });
   }
 }

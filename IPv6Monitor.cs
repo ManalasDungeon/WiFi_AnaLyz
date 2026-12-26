@@ -94,6 +94,15 @@ namespace WifiAnalyzerPro
                 _knownRouters[ip6] = mac;
         }
 
+        /// <summary>Uusi verkko: edellisen verkon reitittimet eivät päde.</summary>
+        public void Reset(string gatewayIp6)
+        {
+            _knownRouters.Clear();
+            _naMappings.Clear();
+            _lastAlert.Clear();
+            SetKnownGatewayIpv6(gatewayIp6);
+        }
+
         // ── Paketin käsittely ─────────────────────────────────────
 
         /// <summary>

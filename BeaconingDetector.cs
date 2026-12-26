@@ -67,8 +67,21 @@ namespace WifiAnalyzerPro
         /// <summary>CoV-kynnys: alle tämän → beaconing-epäilys.</summary>
         public double CovThreshold { get; set; } = 0.20;
 
-        /// <summary>Maks. aikaikkuna jossa näytteet kerätään.</summary>
-        public TimeSpan WindowDuration { get; set; } = TimeSpan.FromMinutes(30);
+        /// <summary>Uusimmat yhteydenotot, joista rytmi lasketaan. Riittää, kun väli on 15 sekuntia tai puoli tuntia.</summary>
+        private const int MaxSamples = 20;
+
+        /// <summary>Näin pitkän tauon jälkeen laskenta alkaa alusta.</summary>
+        private static readonly TimeSpan MaxGap = TimeSpan.FromMinutes(45);
+
+        /// <summary>Seurattavien laite–palvelu-parien enimmäismäärä.</summary>
+        private const int MaxPairs = 10_000;
+
+        /// <summary>
+        /// Tunnettu palvelu? Windows ja sovellukset hakevat päivityksiä muutaman minuutin välein,
+        /// joten tunnetusta palvelusta ei hälytetä, kun väli on pitkä.
+        /// </summary>
+        public Func<string, bool> IsKnownService { get; set; }
+        private const double QuietIntervalSec = 240;
 
         /// <summary>Cooldown saman avain-parin hälytykselle.</summary>
         public TimeSpan AlertCooldown { get; set; } = TimeSpan.FromMinutes(15);
@@ -92,20 +105,23 @@ namespace WifiAnalyzerPro
             string apex = GetApexDomain(domain);
             string key  = $"{srcMac}|{apex}";
 
-            var contacts = _timestamps.GetOrAdd(key, _ => new Contacts());
+            if (!_timestamps.TryGetValue(key, out var contacts))
+            {
+                if (_timestamps.Count >= MaxPairs) return;
+                contacts = _timestamps.GetOrAdd(key, _ => new Contacts());
+            }
             lock (contacts)
             {
-                bool sameBurst = now - contacts.LastSeen < BurstGap;
+                var gap = now - contacts.LastSeen;
+                bool sameBurst = gap < BurstGap;
+                if (gap > MaxGap) contacts.Starts.Clear();
                 contacts.LastSeen = now;
                 if (sameBurst) return;
 
                 var q = contacts.Starts;
                 q.Enqueue(now);
 
-                // Siivoa ikkuna
-                var cutoff = now - WindowDuration;
-                while (q.Count > 0 && q.Peek() < cutoff) q.Dequeue();
-
+                while (q.Count > MaxSamples) q.Dequeue();
                 if (q.Count < MinSamples) return;
 
                 Analyze(key, srcMac, apex, q, now);
@@ -135,6 +151,7 @@ namespace WifiAnalyzerPro
             double cov  = mean > 0 ? std / mean : double.MaxValue;
 
             if (cov > CovThreshold) return; // satunnainen liikenne
+            if (mean > QuietIntervalSec && IsKnownService?.Invoke(domain) == true) return;
 
             // Tarkista cooldown
             if (_lastAlerted.TryGetValue(key, out var last) &&
@@ -181,7 +198,7 @@ namespace WifiAnalyzerPro
         /// <summary>Siivoaa vanhentuneet parit (kutsutaan kerran tunnissa).</summary>
         public void Prune()
         {
-            var cutoff = DateTime.Now - WindowDuration;
+            var cutoff = DateTime.Now - MaxGap;
             foreach (var kv in _timestamps)
             {
                 lock (kv.Value)

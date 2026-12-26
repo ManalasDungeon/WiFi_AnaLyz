@@ -197,6 +197,10 @@ namespace WifiAnalyzerPro
         /// "raw 802.11" -asetuksen. Sovittimen oma Wi-Fi-yhteys katkeaa.
         /// </summary>
         public bool   EnableMonitorMode          { get; set; } = false;
+        /// <summary>Monitor-tilan sovitin, esim. "Wi-Fi 2". Tyhjä = ensisijaisesti sovitin, jolla ei olla verkossa.</summary>
+        public string MonitorAdapter             { get; set; } = "";
+        /// <summary>Monitor-tilassa kuunneltava kanava. 0 = oman verkon kanava.</summary>
+        public int    MonitorChannel             { get; set; } = 0;
         /// <summary>Aktivoi Host-sensori (Pktmon + ETW DNS, tämän koneen liikenne).</summary>
         public bool   EnableHostSensor           { get; set; } = false;
         /// <summary>Aktivoi Verkkosensori (Npcap Ethernet/SPAN).</summary>

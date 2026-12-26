@@ -8,16 +8,8 @@ namespace WifiAnalyzerPro
     /// <summary>
     /// Windows Service -wrapperi WifiAnalyzerPro:lle.
     ///
-    /// Asennus (Admin-komentokehote):
-    ///   sc create WifiAnalyzerPro binPath= "\"C:\Program Files\WifiAnalyzerPro\WiFi_AnaLyz.exe\" --service"
-    ///   sc description WifiAnalyzerPro "Reaaliaikainen Wi-Fi-analysointi ja tietoturva"
-    ///   sc start WifiAnalyzerPro
-    ///
-    /// Poisto:
-    ///   sc stop WifiAnalyzerPro
-    ///   sc delete WifiAnalyzerPro
-    ///
-    /// HUOMIO: Ohjelman on oltava kansiossa, johon vain järjestelmänvalvojat voivat kirjoittaa. Muuten
+    /// Asennus ja poisto: scripts/install-service.ps1 ja scripts/uninstall-service.ps1.
+    /// Ohjelman on oltava kansiossa, johon vain järjestelmänvalvojat voivat kirjoittaa. Muuten
     /// kuka tahansa koneen käyttäjä voi vaihtaa ohjelman ja saada LocalSystem-oikeudet.
     ///
     /// Npcap vaatii oikeudet — aja palvelu LocalSystem-tilillä tai
@@ -31,12 +23,14 @@ namespace WifiAnalyzerPro
     /// </summary>
     public class WifiAnalyzerService : ServiceBase
     {
+        public const string Name = "WifiAnalyzerPro";
+
         private CancellationTokenSource _cts;
         private Task _mainTask;
 
         public WifiAnalyzerService()
         {
-            ServiceName        = "WifiAnalyzerPro";
+            ServiceName        = Name;
             CanStop            = true;
             CanPauseAndContinue = false;
             AutoLog            = true;
@@ -44,6 +38,13 @@ namespace WifiAnalyzerPro
 
         protected override void OnStart(string[] args)
         {
+            // Palvelun työhakemisto on System32, joten suhteelliset polut osoittaisivat sinne.
+            System.IO.Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+            AppLogger.Configure(new RollingFileLogger(
+                directory:     System.IO.Path.Combine(AppContext.BaseDirectory, "logs"),
+                baseName:      "wifi_analyzer",
+                retentionDays: 7));
+            CrashLog.Install();
             _cts = new CancellationTokenSource();
             AppLogger.Log("[Service] Käynnistetään WifiAnalyzerPro Windows-palveluna");
 
@@ -70,36 +71,26 @@ namespace WifiAnalyzerPro
 
         // ── Palvelun pääsilmukka ──────────────────────────────
 
-        private static async Task ServiceMain(CancellationToken ct)
+        private async Task ServiceMain(CancellationToken ct)
         {
             WifiAnalyzerEngine engine    = null;
             WebDashboard       dashboard = null;
 
             try
             {
-                // Palvelun työhakemisto on System32, joten suhteelliset polut osoittaisivat sinne.
-                System.IO.Directory.SetCurrentDirectory(AppContext.BaseDirectory);
                 System.Globalization.CultureInfo.DefaultThreadCurrentCulture =
                     System.Globalization.CultureInfo.InvariantCulture;
+                SecretProtector.RunningAsService = true;
                 var cfg = WifiConfigLoader.Load();
                 string configError = WifiConfigLoader.LastError;
                 string gatewayIp = NetworkInfo.GetDefaultGateway();
-
                 string exeDir = AppContext.BaseDirectory;
-                AppLogger.Configure(new RollingFileLogger(
-                    directory:     System.IO.Path.Combine(exeDir, "logs"),
-                    baseName:      "wifi_analyzer",
-                    retentionDays: 7));
-                CrashLog.Install();
 
                 if (configError != null) AppLogger.Log($"[Service] ASETUKSET VIALLISET, käytetään oletuksia: {configError}");
                 AppLogger.Log($"[Service] Konfiguraatio ladattu: port={cfg.WebDashboardPort}");
 
-                // Käyttäjä avaa sivun komennolla --open-dashboard, joten hänen pitää voida purkaa tunnus
-                if (cfg.SecretScope == SecretScope.LocalMachine)
-                    WifiConfigLoader.EnsureDashboardToken(cfg, save: configError == null);
-                else if (string.IsNullOrEmpty(cfg.DashboardToken))
-                    AppLogger.Log("[Service] VAROITUS: dashboard on ilman kirjautumista. Aseta \"SecretScope\": 1 ja käynnistä palvelu uudelleen.");
+                // Käyttäjä avaa sivun komennolla --open-dashboard
+                WifiConfigLoader.EnsureDashboardToken(cfg, save: configError == null);
 
                 engine = new WifiAnalyzerEngine(cfg);
 
@@ -116,6 +107,7 @@ namespace WifiAnalyzerPro
                     {
                     var netSensor = new NetworkSensor();
                     netSensor.SetKnownGateway(gatewayIp);
+                    engine.GatewayChanged += netSensor.SetKnownGateway;
                     sensorMgr.Add(netSensor);
                 }
 
@@ -126,12 +118,14 @@ namespace WifiAnalyzerPro
 
                 sensorMgr.StartAll(cfg);
                 speedMonitor.Start(gatewayIp, cfg);
+                engine.GatewayChanged += speedMonitor.SetGateway;
+                if (cfg.EnableHoneypotSoftAp)
+                    engine.StartHoneypotSoftAp(string.IsNullOrWhiteSpace(cfg.HoneypotSoftApSsid) ? null : cfg.HoneypotSoftApSsid);
 
-                // Packet processor Npcap:lle
-                engine.AttachPacketProcessor(
-                    (data, ts) => passiveScanner.ProcessPacket(data, ts));
-                engine.Start();   // puuttui: palvelu ei kaapannut mitään
-                passiveScanner.Follow(engine);
+                engine.LoadHistoryFromReport(System.IO.Path.Combine(
+                    string.IsNullOrWhiteSpace(cfg.SaveDirectory) ? "." : cfg.SaveDirectory, "wifi_data.json"));
+                engine.AttachPassiveScanner(passiveScanner);
+                engine.Start();
 
                 AppLogger.Log("[Service] Kaappaus käynnistetty");
 
@@ -142,6 +136,7 @@ namespace WifiAnalyzerPro
                                   engine.GetAnalysisSnapshot(),
                                   speedMonitor.GetLatest()));
                     dashboard.ConnectTo(engine, speedMonitor);
+                    engine.DpiEventOccurred += dashboard.PushDpiEvent;
                     dashboard.Start();
                     AppLogger.Log($"[Service] Dashboard: http://localhost:{cfg.WebDashboardPort}");
                 }
@@ -179,7 +174,10 @@ namespace WifiAnalyzerPro
             catch (Exception ex)
             {
                 AppLogger.Log($"[Service] Kriittinen virhe: {ex}");
-                throw;
+                // Ilman tätä palvelu näyttäisi olevan käynnissä, vaikka se ei tee mitään.
+                // Virhekoodin perusteella Windows käynnistää palvelun uudelleen.
+                ExitCode = 1064; // ERROR_EXCEPTION_IN_SERVICE
+                _ = Task.Run(Stop);
             }
             finally
             {

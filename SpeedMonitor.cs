@@ -35,7 +35,8 @@ namespace WifiAnalyzerPro
         {
             string url = cfg?.SpeedTestUrl;
             if (!string.IsNullOrWhiteSpace(url) && url != OldDefaultUrl) _testUrl = url;
-            _task = Task.Run(() => MeasureLoopAsync(gatewayIp, _cts.Token));
+            _gateway = gatewayIp;
+            _task = Task.Run(() => MeasureLoopAsync(_cts.Token));
         }
 
         /// <summary>
@@ -66,12 +67,17 @@ namespace WifiAnalyzerPro
             return true;
         }
 
-        private async Task MeasureLoopAsync(string gateway, CancellationToken ct)
+        private volatile string _gateway;
+        /// <summary>Verkko vaihtui: mitataan uuden reitittimen vasteaikaa.</summary>
+        public void SetGateway(string ip) => _gateway = ip;
+
+        private async Task MeasureLoopAsync(CancellationToken ct)
         {
             while (!ct.IsCancellationRequested)
             {
                 try
                 {
+                    string gateway = _gateway;
                     double pingMs = await MeasurePingAsync(gateway, ct).ConfigureAwait(false);
                     _status = $"Ping {gateway}: {(pingMs < 0 ? "aikakatkaisu" : $"{pingMs:F0} ms")}";
                     var sample = new SpeedSample { Time = DateTime.Now, PingMs = pingMs, Gateway = gateway };

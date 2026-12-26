@@ -78,6 +78,20 @@ namespace WifiAnalyzerPro
                 _knownMappings[_gatewayIp] = _gatewayMac;
         }
 
+        /// <summary>Kysytään ennen reititinhälytystä: palauttaa true, jos kone onkin siirtynyt toiseen verkkoon.</summary>
+        public Func<bool> NetworkChanged { get; set; }
+
+        /// <summary>Uusi verkko: edellisen verkon osoitteet eivät päde.</summary>
+        public void Reset(string gatewayIp)
+        {
+            _knownMappings.Clear();
+            _changes.Clear();
+            _grarpFlood.Clear();
+            _lastAlert.Clear();
+            _lastCache = new();
+            SetGateway(gatewayIp, "");
+        }
+
         private const int MaxMappings = 5000;
 
         /// <summary>Poistaa vanhentuneet tiedot, jotta keksityt osoitteet eivät täytä muistia.</summary>
@@ -209,6 +223,11 @@ namespace WifiAnalyzerPro
             // näyttäisi seuraavaksi hyökkääjältä.
 
             if (_lastAlert.TryGetValue(ip, out var last) && (now - last) < AlertCooldown) return;
+            if (isGw && NetworkChanged?.Invoke() == true)
+            {
+                _knownMappings[ip] = mac;
+                return;
+            }
             _lastAlert[ip] = now;
 
             var alert = new ArpPoisoningAlert

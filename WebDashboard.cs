@@ -1033,6 +1033,8 @@ namespace WifiAnalyzerPro
         public string                    BestChannel   { get; set; }
         public string                    ScanStatus    { get; set; }
         public string                    ScanOutcome   { get; set; }
+        /// <summary>Miksi monitor-tila ei toimi, vaikka se on asetettu päälle. Tyhjä = ei ongelmaa tai pois päältä.</summary>
+        public string                    MonitorNote   { get; set; }
         public string                    Language      { get; set; }
         public bool                      IsScanRunning { get; set; }
         public List<AlertEntry>          RecentAlerts  { get; set; }

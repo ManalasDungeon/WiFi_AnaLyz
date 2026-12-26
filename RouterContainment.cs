@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -12,7 +13,7 @@ namespace WifiAnalyzerPro
     /// Lähettää MAC-estokäskyn hallittuun verkkoinfraan REST-rajapinnan kautta.
     ///
     /// Tuetut laitteet (kaikki omaan infraan):
-    ///   • Unifi Network Application (v7+, REST + cookie-auth)
+    ///   • Unifi: UniFi OS -laitteet (UDM, UCG, Cloud Key Gen2) ja erillinen Network Application
     ///   • pfSense REST API (pfSense+ 22.05+ tai CE + API-paketti)
     ///   • OPNsense REST API (API-avainpari)
     ///
@@ -64,7 +65,8 @@ namespace WifiAnalyzerPro
             _cfg  = cfg;
             _http = new HttpClient(new HttpClientHandler
             {
-                ServerCertificateCustomValidationCallback = ValidateCertificate
+                ServerCertificateCustomValidationCallback = ValidateCertificate,
+                AllowAutoRedirect = false // tunnuksia ei lähetetä muualle, ja uudelleenohjaus erottaa vanhan Unifi-ohjaimen
             })
             { Timeout = TimeSpan.FromSeconds(10) };
         }
@@ -127,25 +129,121 @@ namespace WifiAnalyzerPro
         /// <summary>Kirjautuu, lähettää käskyn (block-sta tai unblock-sta) ja kirjautuu ulos.</summary>
         private async Task<bool> UnifiAsync(WifiConfig cfg, string mac, string command, Action sent)
         {
-            string root = cfg.UnifiControllerUrl.TrimEnd('/');
             string site = string.IsNullOrWhiteSpace(cfg.UnifiSite) ? "default" : Uri.EscapeDataString(cfg.UnifiSite);
-
-            using (var login = await _http.PostAsync($"{root}/api/login",
-                Json(new { username = cfg.UnifiUsername ?? "", password = cfg.UnifiPassword ?? "" })).ConfigureAwait(false))
-                if (!login.IsSuccessStatusCode)
-                {
-                    AppLogger.Log($"[Unifi] Kirjautuminen epäonnistui: HTTP {(int)login.StatusCode}");
-                    return false;
-                }
+            var session = await UnifiLoginAsync(cfg).ConfigureAwait(false);
+            if (session == null) return false;
 
             sent();
-            bool ok;
-            using (var resp = await _http.PostAsync($"{root}/api/s/{site}/cmd/stamgr",
-                Json(new { cmd = command, mac = mac.ToLowerInvariant() })).ConfigureAwait(false))
-                ok = resp.IsSuccessStatusCode;
-            try { using var logout = await _http.GetAsync($"{root}/api/logout").ConfigureAwait(false); }
-            catch (Exception ex) { AppLogger.Log($"[Unifi] Uloskirjautuminen: {ex.Message}"); }
+            bool ok = await session.PostAsync($"/api/s/{site}/cmd/stamgr", new { cmd = command, mac = mac.ToLowerInvariant() })
+                                   .ConfigureAwait(false);
+            await session.LogoutAsync().ConfigureAwait(false);
             return ok;
+        }
+
+        /// <summary>Kirjautunut Unifi-istunto. UniFi OS -laitteessa Network-sovellus on polun /proxy/network takana.</summary>
+        private sealed record UnifiSession(HttpClient Http, string Root, bool IsUnifiOs, string CsrfToken)
+        {
+            public async Task<bool> PostAsync(string path, object body)
+            {
+                using var resp = await SendAsync(HttpMethod.Post, (IsUnifiOs ? "/proxy/network" : "") + path, body).ConfigureAwait(false);
+                string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                bool ok = resp.IsSuccessStatusCode && !text.Replace(" ", "").Contains("\"rc\":\"error\"");
+                if (!ok) AppLogger.Log($"[Unifi] {path}: HTTP {(int)resp.StatusCode}");
+                return ok;
+            }
+
+            public async Task LogoutAsync()
+            {
+                try
+                {
+                    using var _ = IsUnifiOs ? await SendAsync(HttpMethod.Post, "/api/auth/logout", new { }).ConfigureAwait(false)
+                                            : await SendAsync(HttpMethod.Get, "/api/logout", null).ConfigureAwait(false);
+                }
+                catch (Exception ex) { AppLogger.Log($"[Unifi] Uloskirjautuminen: {ex.Message}"); }
+            }
+
+            private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object body)
+            {
+                using var req = new HttpRequestMessage(method, Root + path);
+                if (body != null) req.Content = Json(body);
+                if (!string.IsNullOrEmpty(CsrfToken)) req.Headers.Add("X-CSRF-Token", CsrfToken);
+                return await Http.SendAsync(req).ConfigureAwait(false);
+            }
+        }
+
+        private async Task<UnifiSession> UnifiLoginAsync(WifiConfig cfg)
+        {
+            string root = cfg.UnifiControllerUrl.TrimEnd('/');
+            // Erillinen ohjain ohjaa etusivulta kirjautumissivulle, UniFi OS vastaa suoraan
+            bool isOs;
+            using (var home = await _http.GetAsync(root + "/").ConfigureAwait(false))
+                isOs = home.IsSuccessStatusCode;
+
+            using var login = await _http.PostAsync(root + (isOs ? "/api/auth/login" : "/api/login"),
+                Json(new { username = cfg.UnifiUsername ?? "", password = cfg.UnifiPassword ?? "" })).ConfigureAwait(false);
+            if (!login.IsSuccessStatusCode)
+            {
+                AppLogger.Log($"[Unifi] Kirjautuminen epäonnistui: HTTP {(int)login.StatusCode}");
+                return null;
+            }
+            string csrf = login.Headers.TryGetValues("X-CSRF-Token", out var values) ? string.Join("", values) : "";
+            return new UnifiSession(_http, root, isOs, csrf);
+        }
+
+        /// <summary>
+        /// Kokeilee yhteyttä ja tunnuksia muuttamatta mitään. Palauttaa jokaisesta määritetystä reitittimestä (nimi, toimiiko).
+        /// </summary>
+        public async Task<List<(string Name, bool Ok)>> CheckAsync()
+        {
+            var cfg = _cfg;
+            var result = new List<(string, bool)>();
+            async Task Add(string name, string url, Func<Task<bool>> check)
+            {
+                if (string.IsNullOrWhiteSpace(url)) return;
+                bool ok = false;
+                try { ok = await check().ConfigureAwait(false); }
+                catch (Exception ex) { AppLogger.Log($"[{name}] {ex.Message}{(ex.InnerException == null ? "" : " " + ex.InnerException.Message)}"); }
+                result.Add((name, ok));
+            }
+            async Task<bool> Get(HttpRequestMessage req)
+            {
+                using (req)
+                using (var resp = await _http.SendAsync(req).ConfigureAwait(false))
+                {
+                    AppLogger.Log($"[Reititin] {req.RequestUri.AbsolutePath}: HTTP {(int)resp.StatusCode}");
+                    return resp.IsSuccessStatusCode;
+                }
+            }
+            await Add("Unifi", cfg.UnifiControllerUrl, async () =>
+            {
+                var session = await UnifiLoginAsync(cfg).ConfigureAwait(false);
+                if (session == null) return false;
+                await session.LogoutAsync().ConfigureAwait(false);
+                return true;
+            });
+            await Add("pfSense", cfg.PfSenseUrl, () =>
+            {
+                var req = new HttpRequestMessage(HttpMethod.Get, cfg.PfSenseUrl.TrimEnd('/') + "/api/v1/firewall/alias");
+                AddPfSenseLogin(req, cfg);
+                return Get(req);
+            });
+            await Add("OPNsense", cfg.OPNsenseUrl, () =>
+            {
+                var req = new HttpRequestMessage(HttpMethod.Get,
+                    $"{cfg.OPNsenseUrl.TrimEnd('/')}/api/firewall/alias_util/list/{Uri.EscapeDataString(OPNsenseAlias(cfg))}");
+                req.Headers.Add("Authorization", Basic(cfg.OPNsenseKey, cfg.OPNsenseSecret));
+                return Get(req);
+            });
+            return result;
+        }
+
+        private static string OPNsenseAlias(WifiConfig cfg)
+            => string.IsNullOrWhiteSpace(cfg.OPNsenseMacAlias) ? "wifi_blacklist" : cfg.OPNsenseMacAlias;
+
+        private static void AddPfSenseLogin(HttpRequestMessage req, WifiConfig cfg)
+        {
+            if (!string.IsNullOrWhiteSpace(cfg.PfSenseApiKey)) req.Headers.Add("X-API-Key", cfg.PfSenseApiKey);
+            else req.Headers.Add("Authorization", Basic(cfg.PfSenseUsername ?? "admin", cfg.PfSensePassword));
         }
 
         // ── pfSense REST API ──────────────────────────────────────
@@ -163,8 +261,7 @@ namespace WifiAnalyzerPro
                     { Content = Json(new { name = alias, address = mac, detail = $"WifiAnalyzerPro: {reason}" }) }
                 : new HttpRequestMessage(HttpMethod.Delete,
                     $"{url}?alias={Uri.EscapeDataString(alias)}&host={Uri.EscapeDataString(mac)}");
-            if (!string.IsNullOrWhiteSpace(cfg.PfSenseApiKey)) req.Headers.Add("X-API-Key", cfg.PfSenseApiKey);
-            else req.Headers.Add("Authorization", Basic(cfg.PfSenseUsername ?? "admin", cfg.PfSensePassword));
+            AddPfSenseLogin(req, cfg);
             sent();
             using var resp = await _http.SendAsync(req).ConfigureAwait(false);
             return resp.IsSuccessStatusCode;
@@ -179,7 +276,7 @@ namespace WifiAnalyzerPro
         private async Task<bool> OPNsenseAsync(WifiConfig cfg, string mac, bool block, Action sent)
         {
             string root  = cfg.OPNsenseUrl.TrimEnd('/');
-            string alias = Uri.EscapeDataString(string.IsNullOrWhiteSpace(cfg.OPNsenseMacAlias) ? "wifi_blacklist" : cfg.OPNsenseMacAlias);
+            string alias = Uri.EscapeDataString(OPNsenseAlias(cfg));
             foreach (var (path, body) in new (string, object)[]
             {
                 ($"/api/firewall/alias_util/{(block ? "add" : "delete")}/{alias}", new { address = mac }),
