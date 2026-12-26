@@ -23,7 +23,8 @@ namespace WifiAnalyzerPro
         {
             string output = Run(new[] { Id(adapterId), "modes" });
             if (string.IsNullOrWhiteSpace(output) || output.Contains("error", StringComparison.OrdinalIgnoreCase)) return null;
-            return output.Contains("monitor", StringComparison.OrdinalIgnoreCase);
+            if (output.Contains("monitor", StringComparison.OrdinalIgnoreCase)) return true;
+            return output.Contains("managed", StringComparison.OrdinalIgnoreCase) ? false : null;
         }
 
         /// <summary>Asettaa kuunneltavan kanavan. Toimii vain monitor-tilassa.</summary>

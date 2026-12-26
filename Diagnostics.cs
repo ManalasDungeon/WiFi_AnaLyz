@@ -58,17 +58,11 @@ namespace WifiAnalyzerPro
         [SupportedOSPlatform("windows")]
         private static void CheckMonitor(WifiConfig cfg)
         {
-            object raw = Microsoft.Win32.Registry.GetValue(
-                @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\npcap\Parameters", "Dot11Support", null);
-            Line(raw is int and not 0, raw is int and not 0
-                ? "Npcapin \"Support raw 802.11 traffic\" on päällä"
-                : "Npcapin \"Support raw 802.11 traffic\" puuttuu: asenna Npcap uudelleen ja valitse se");
-
-            var adapters = NetworkInterface.GetAllNetworkInterfaces()
-                .Where(n => n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 &&
-                            !n.Description.Contains("virtual", StringComparison.OrdinalIgnoreCase)).ToList();
+            bool raw = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\npcap\Parameters", "Dot11Support", null) is int and not 0;
+            var adapters = NetworkInfo.GetWifiAdapters();
             if (adapters.Count == 0) Line(false, "Wi-Fi-sovitinta ei löytynyt");
-            bool any = false, spare = false;
+            bool any = false, spare = false, unknown = false;
             foreach (var n in adapters)
             {
                 bool? supported = WlanHelper.SupportsMonitor(n.Id);
@@ -78,11 +72,17 @@ namespace WifiAnalyzerPro
                     (online ? ", käytössä nettiyhteydessä" : ""));
                 any   |= supported == true;
                 spare |= supported == true && !online;
+                unknown |= supported == null;
             }
-            Line(cfg.EnableMonitorMode, $"EnableMonitorMode = {(cfg.EnableMonitorMode ? "true" : "false")}");
+            // Npcapin valintaa kannattaa muuttaa vain, jos sovittimesta voi olla hyötyä
+            if (any || unknown)
+                Line(raw, raw ? "Npcapin \"Support raw 802.11 traffic\" on päällä"
+                              : "Npcapin \"Support raw 802.11 traffic\" puuttuu: asenna Npcap uudelleen ja valitse se");
+            Console.WriteLine($"  EnableMonitorMode = {(cfg.EnableMonitorMode ? "true" : "false")}");
             Console.WriteLine("  => " + (spare ? "Monitor-tilan voi ottaa käyttöön. Nettiyhteys säilyy."
                 : any ? "Monitor-tila toimii, mutta Wi-Fi-yhteys katkeaa siksi aikaa. Toinen USB-sovitin ratkaisee sen."
-                      : "Monitor-tilaa ei voi käyttää näillä sovittimilla."));
+                : unknown ? "Monitor-tilan tuki ei selvinnyt."
+                : "Monitor-tilaa ei voi käyttää tällä koneella ilman toista, sitä tukevaa sovitinta. Muut toiminnot eivät tarvitse sitä."));
         }
 
         // ── Palvelu ───────────────────────────────────────────────

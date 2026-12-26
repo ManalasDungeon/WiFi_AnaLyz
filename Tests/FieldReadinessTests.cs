@@ -290,6 +290,26 @@ namespace WifiAnalyzerPro.Tests
             public void Dispose() => _c.Stop();
         }
 
+        [Theory]
+        [InlineData("WLAN", "RZ616 Wi-Fi 6E 160MHz", true)]
+        [InlineData("Wi-Fi 2", "Realtek 8812AU", true)]
+        [InlineData("WLAN-QoS Packet Scheduler-0000", "RZ616 Wi-Fi 6E 160MHz-QoS Packet Scheduler-0000", false)]
+        [InlineData("Lähiverkkoyhteys* 1", "Microsoft Wi-Fi Direct Virtual Adapter", false)]
+        public void FiltersAndVirtualAdapters_AreNotListed(string name, string description, bool expected)
+            => Assert.Equal(expected, NetworkInfo.IsRealAdapter(name, description));
+
+        [Theory]
+        [InlineData("managed, monitor", true)]
+        [InlineData("managed, master", false)]
+        [InlineData("Error: makeOIDRequest", null)]
+        [InlineData("jotain muuta", null)]
+        [InlineData(null, null)]
+        public void MonitorSupport_IsUnknownUnlessToolSaysSo(string output, object expected)
+        {
+            _modes = output;
+            Assert.Equal(expected, (object)WlanHelper.SupportsMonitor("{AAAA-1}"));
+        }
+
         [Fact]
         public void AdapterChoice()
         {
