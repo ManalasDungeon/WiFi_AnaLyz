@@ -319,9 +319,7 @@ namespace WifiAnalyzerPro
             if (devices.Count < 1) throw new InvalidOperationException(L.T("capture_no_npcap"));
             try
             {
-                var wlans = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
-                    .Where(n => n.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211 &&
-                                !n.Description.Contains("virtual", StringComparison.OrdinalIgnoreCase))
+                var wlans = NetworkInfo.GetWifiAdapters()
                     .Select(n => new WlanAdapter(n.Id, n.Name, n.Description,
                         n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up,
                         n.GetIPProperties().GatewayAddresses.Count > 0));

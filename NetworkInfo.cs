@@ -28,6 +28,19 @@ namespace WifiAnalyzerPro
             return i >= 0 ? ip6.Substring(0, i) : ip6 ?? "";
         }
 
+        /// <summary>
+        /// Koneen Wi-Fi-sovittimet ilman virtuaalisia. Windows luettelee myös sovittimen päällä olevat
+        /// suodattimet, esim. "WLAN-QoS Packet Scheduler-0000", eivätkä ne ole sovittimia.
+        /// </summary>
+        public static List<NetworkInterface> GetWifiAdapters()
+            => NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 &&
+                            IsRealAdapter(n.Name, n.Description)).ToList();
+
+        internal static bool IsRealAdapter(string name, string description)
+            => !description.Contains("virtual", StringComparison.OrdinalIgnoreCase) &&
+               !System.Text.RegularExpressions.Regex.IsMatch(name, @"-\d{4}$");
+
         /// <summary>Kanava, jolla kone on yhdistettynä Wi-Fiin, tai 0.</summary>
         public static int GetConnectedChannel()
         {
