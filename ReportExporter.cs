@@ -592,6 +592,7 @@ footer{margin-top:20px;text-align:center;padding-top:14px;border-top:1px solid v
 .sec-badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:.72em;
   font-weight:700;background:var(--muted2);color:var(--text);margin-left:6px;vertical-align:middle}
 .sec-badge.error{background:#7f1d1d;color:#fca5a5}
+.sec-badge:empty{display:none}
 .sec-list{max-height:200px;overflow-y:auto;font-size:.8em}
 .sec-row{padding:5px 0;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:baseline}
 .sec-row:last-child{border-bottom:0}
