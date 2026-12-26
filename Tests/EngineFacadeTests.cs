@@ -136,6 +136,22 @@ namespace WifiAnalyzerPro.Tests
             Assert.Empty(e.GetHistory(7, 1, false));
         }
 
+        /// <summary>Käsin tehdyt skannaukset peittivät oikeat hälytykset historiassa.</summary>
+        [Fact]
+        public void OldPortScans_AreHiddenFromHistory()
+        {
+            var (e, _) = Create();
+            e.Dispose();
+            using (var db = new WifiDatabase(Path.Combine(_dir, "wifi_data.db")))
+            {
+                db.AddIncident("PortScan", Client, "Skannaus: 0 avointa porttia", 1);
+                db.AddIncident("NewPort", Client, "Uudet portit", 2);
+                Assert.Single(db.GetRecentIncidents(category: "PortScan"));
+            }
+            var (again, _) = Create();
+            Assert.Equal("NewPort", Assert.Single(again.GetHistory(7, 1, true)).Category);
+        }
+
         [Fact]
         public void AdviceIsNotStoredInHistory()
         {
@@ -288,6 +304,15 @@ namespace WifiAnalyzerPro.Tests
 
     public class SpeedMonitorTests
     {
+        [Theory]
+        [InlineData(1048576, 1, 0, 0)]         // valmiiksi puskuroitu: ei tietoa, ennen 1 024 000 KB/s
+        [InlineData(1048576, 100, 0, 10240)]
+        [InlineData(1048576, 120, 20, 10240)]  // vasteaika vähennetään
+        [InlineData(1048576, 100, 500, 20480)] // …enintään puolet mittauksesta
+        [InlineData(0, 100, 0, 0)]
+        public void Speed_IsCalculatedFromWholeRequest(long bytes, double totalMs, double latencyMs, double expected)
+            => Assert.Equal(expected, SpeedMonitor.CalculateKBs(bytes, totalMs, latencyMs), 0);
+
         /// <summary>Nopeus näkyi vain puoli minuuttia viidestä, koska seuraava ping korvasi sen nollalla.</summary>
         [Fact]
         public void PingOnlyRound_KeepsLastMeasuredSpeed()

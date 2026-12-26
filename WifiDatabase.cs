@@ -33,6 +33,7 @@ namespace WifiAnalyzerPro
         public int      SeenCount       { get; set; }
         public bool     Trusted         { get; set; }   // käyttäjän hyväksymä
         public string   OpenPorts       { get; set; }   // JSON: [80,443,22]
+        public bool     IsThisComputer  { get; set; }   // täytetään haettaessa, ei tallenneta
         public string   Name            { get; set; }   // käyttäjän antama nimi (sarake notes)
     }
 
@@ -143,6 +144,8 @@ namespace WifiAnalyzerPro
                 using var cmd = _conn.CreateCommand();
                 string where = "WHERE 1=1";
                 if (category != null) { where += " AND category=$cat"; cmd.Parameters.AddWithValue("$cat", category); }
+                // Skannauksen tulos näkyy laiterekisterissä. Uudesta portista tulee oma hälytys.
+                else if (category == null) where += " AND category<>'PortScan'";
                 if (mac      != null) { where += " AND mac=$mac";      cmd.Parameters.AddWithValue("$mac", mac); }
                 if (days > 0)
                 {

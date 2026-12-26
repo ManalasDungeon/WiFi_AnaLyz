@@ -597,14 +597,17 @@ namespace WifiAnalyzerPro
                 if (!ssidGrp.ContainsKey(k)) ssidGrp[k] = new List<AnalyzedAccessPoint>();
                 ssidGrp[k].Add(ap);
             }
+            ssidGrp.Remove("<piilotettu>"); // piilotetut eivät ole yksi ja sama verkko
             foreach (var grp in ssidGrp.Values)
             {
                 if (grp.Count < 2) continue;
-                int best = grp.Max(a => a.Rssi);
+                // Tasatilanteessa vain yksi on paras
+                var bestAp = grp.OrderByDescending(a => a.Rssi).ThenBy(a => a.Bssid, StringComparer.Ordinal).First();
+                int best = bestAp.Rssi;
                 foreach (var ap in grp)
                 {
                     if (ap.IsConnected && ap.Rssi < best - 5) ap.MeshNote = $"⬆ Parempi AP ({best} dBm)";
-                    else if (!ap.IsConnected && ap.Rssi == best) ap.MeshNote = "★ Paras AP tässä verkossa";
+                    else if (!ap.IsConnected && ap == bestAp) ap.MeshNote = "★ Paras AP tässä verkossa";
                 }
 
                 // Band steering -tunnistus: sama SSID sekä 2.4 GHz:llä että 5/6 GHz:llä

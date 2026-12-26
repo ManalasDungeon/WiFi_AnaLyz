@@ -59,8 +59,9 @@ namespace WifiAnalyzerPro
             new(new[]{"steampowered.com","steamcommunity.com","steamstatic.com","steamcontent.com","valvesoftware.com"}, "Steam"),
             new(new[]{"epicgames.com","unrealengine.com"}, "Epic Games"),
             new(new[]{"playstation.com","psn.com","sony.com"}, "PlayStation"),
-            new(new[]{"xbox.com","xboxlive.com"}, "Xbox"),
+            new(new[]{"xbox.com","xboxlive.com","gamepass.com"}, "Xbox"),
             // Ohjelmistot ja tietoturva
+            new(new[]{"lenovo.com","lenovo.com.cn"}, "Lenovo"),
             new(new[]{"bitdefender.com","bitdefender.net"}, "Bitdefender"),
             new(new[]{"github.com","githubusercontent.com","githubassets.com"}, "GitHub"),
             new(new[]{"mozilla.org","mozilla.com","mozilla.net","firefox.com"}, "Mozilla"),

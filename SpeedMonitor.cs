@@ -107,6 +107,16 @@ namespace WifiAnalyzerPro
         /// Lataus-ajan mittaus alkaa vastauksen alusta, ei pyynnön lähetyksestä,
         /// mikä antaa tarkemman throughput-arvon hitaalla yhteydellä.
         /// </summary>
+        /// <summary>
+        /// Nopeus, josta on vähennetty vasteaika (enintään puolet mittauksesta).
+        /// Alle 5 ms:n mittaus on liian lyhyt ollakseen luotettava: palauttaa 0 eli "ei tietoa".
+        /// </summary>
+        internal static double CalculateKBs(long bytes, double totalMs, double latencyMs)
+        {
+            double ms = totalMs - Math.Min(latencyMs, totalMs / 2);
+            return bytes <= 0 || ms < 5 ? 0 : bytes / 1024.0 / (ms / 1000.0);
+        }
+
         private static async Task<double> MeasureThroughputAsync(string testUrl, CancellationToken ct)
         {
             try
@@ -114,6 +124,16 @@ namespace WifiAnalyzerPro
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 linked.CancelAfter(TimeSpan.FromSeconds(30));
 
+                // Pelkkä otsikkohaku avaa yhteyden ja kertoo vasteajan
+                double latencyMs = 0;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                using (var head = new HttpRequestMessage(HttpMethod.Head, testUrl))
+                using (var headResponse = await _httpClient.SendAsync(head, linked.Token).ConfigureAwait(false))
+                    if (headResponse.IsSuccessStatusCode) latencyMs = sw.Elapsed.TotalMilliseconds;
+
+                // Kello käyntiin ennen pyyntöä: virustorjunta voi ladata tiedoston ensin itse ja
+                // antaa sen meille valmiina, jolloin pelkkä lukeminen kestäisi millisekunnin
+                sw.Restart();
                 using var response = await _httpClient
                     .GetAsync(testUrl, HttpCompletionOption.ResponseHeadersRead, linked.Token)
                     .ConfigureAwait(false);
@@ -125,14 +145,12 @@ namespace WifiAnalyzerPro
                 using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
                 var buf  = new byte[8192];
                 long total = 0;
-                var sw   = System.Diagnostics.Stopwatch.StartNew();
                 int read;
                 while ((read = await stream.ReadAsync(buf, 0, buf.Length, linked.Token).ConfigureAwait(false)) > 0)
                     total += read;
                 sw.Stop();
 
-                if (total == 0 || sw.ElapsedMilliseconds == 0) return 0;
-                return (total / 1024.0) / (sw.ElapsedMilliseconds / 1000.0);
+                return CalculateKBs(total, sw.Elapsed.TotalMilliseconds, latencyMs);
             }
             catch (OperationCanceledException) { return 0; }
             catch (Exception ex) { AppLogger.Log($"[Speed] Throughput: {ex.Message}"); return 0; }
