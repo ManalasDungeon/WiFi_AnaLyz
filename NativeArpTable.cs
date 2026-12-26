@@ -136,7 +136,7 @@ namespace WifiAnalyzerPro
             var result = new List<ArpEntry>();
             try
             {
-                var psi = new System.Diagnostics.ProcessStartInfo("arp", "-a")
+                var psi = new System.Diagnostics.ProcessStartInfo(SystemTools.PathOf("arp"), "-a")
                 {
                     RedirectStandardOutput = true,
                     UseShellExecute        = false,

@@ -84,7 +84,7 @@ namespace WifiAnalyzerPro
         {
             try
             {
-                var psi = new System.Diagnostics.ProcessStartInfo("arp", "-a " + ip)
+                var psi = new System.Diagnostics.ProcessStartInfo(SystemTools.PathOf("arp"), "-a " + ip)
                     { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
                 using var proc = System.Diagnostics.Process.Start(psi);
                 var match = _macRegex.Match(proc.StandardOutput.ReadToEnd());

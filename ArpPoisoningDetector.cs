@@ -76,12 +76,26 @@ namespace WifiAnalyzerPro
                 _knownMappings[_gatewayIp] = _gatewayMac;
         }
 
+        private const int MaxMappings = 5000;
+
+        /// <summary>Poistaa vanhentuneet tiedot, jotta keksityt osoitteet eivät täytä muistia.</summary>
+        private void Prune()
+        {
+            var now = DateTime.Now;
+            foreach (var kv in _grarpFlood)
+                lock (kv.Value)
+                    if (kv.Value.Count == 0 || now - kv.Value.Last() > TimeSpan.FromSeconds(30)) _grarpFlood.TryRemove(kv.Key, out _);
+            foreach (var kv in _lastAlert) if (now - kv.Value > AlertCooldown)               _lastAlert.TryRemove(kv.Key, out _);
+            foreach (var kv in _changes)   if (now - kv.Value.At > TimeSpan.FromMinutes(2))  _changes.TryRemove(kv.Key, out _);
+        }
+
         /// <summary>
         /// Lukee Windows ARP-välimuistin ja tarkistaa muutokset.
         /// Kutsutaan kerran per skannausiteraatio.
         /// </summary>
         public void PollArpCache()
         {
+            Prune();
             try
             {
                 var mappings = ReadArpCache();
@@ -154,7 +168,7 @@ namespace WifiAnalyzerPro
 
             if (!_knownMappings.TryGetValue(ip, out var knownMac))
             {
-                _knownMappings[ip] = mac;
+                if (_knownMappings.Count < MaxMappings || ip == _gatewayIp) _knownMappings[ip] = mac;
                 return;
             }
             if (string.Equals(knownMac, mac, StringComparison.OrdinalIgnoreCase)) return;
@@ -199,7 +213,7 @@ namespace WifiAnalyzerPro
         private static List<(string Ip, string Mac)> ReadArpCache()
         {
             var result = new List<(string, string)>();
-            var psi = new ProcessStartInfo("arp", "-a")
+            var psi = new ProcessStartInfo(SystemTools.PathOf("arp"), "-a")
             {
                 RedirectStandardOutput = true,
                 UseShellExecute        = false,

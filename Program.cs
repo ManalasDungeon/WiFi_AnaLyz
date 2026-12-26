@@ -50,6 +50,26 @@ namespace WifiAnalyzerPro
             FitCol("SSID", 19) + "| CH | BAND  |RSSI BAR  |RSSI| Q |INT|TR| " +
             FitCol("Vendor", 16) + "|Jitter| Score | Trendi | Sec";
 
+        /// <summary>Avaa käynnissä olevan ohjelman tai palvelun dashboardin selaimeen kirjautuneena.</summary>
+        private static void OpenDashboard(WifiConfig cfg)
+        {
+            if (string.IsNullOrEmpty(cfg.DashboardToken))
+            {
+                Console.WriteLine(cfg.UnreadableSecrets.ContainsKey(nameof(WifiConfig.DashboardToken))
+                    ? "Dashboardin tunnusta ei voi purkaa tällä Windows-tilillä. Palvelukäytössä aseta \"SecretScope\": 1 " +
+                      "ja oma DashboardToken, ja käynnistä palvelu uudelleen."
+                    : "Dashboardilla ei ole vielä tunnusta. Käynnistä ohjelma ensin.");
+                return;
+            }
+            using var web = new WebDashboard(cfg, () => null);
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    { FileName = web.UrlFor($"http://localhost:{cfg.WebDashboardPort}"), UseShellExecute = true });
+            }
+            catch (Exception ex) { Console.WriteLine($"Selainta ei voitu avata: {ex.Message}"); }
+        }
+
         private static void ProtectConfigFile(string path)
         {
             try
@@ -102,6 +122,8 @@ namespace WifiAnalyzerPro
             System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
             var    cfg   = WifiConfigLoader.Load();
             string configError = WifiConfigLoader.LastError;
+            if (Array.IndexOf(args ?? Array.Empty<string>(), "--open-dashboard") >= 0) { OpenDashboard(cfg); return; }
+            WifiConfigLoader.EnsureDashboardToken(cfg, save: configError == null);
             string gwIp  = NetworkInfo.GetDefaultGateway();
             string logDir = string.IsNullOrWhiteSpace(cfg.SaveDirectory) ? "." : cfg.SaveDirectory;
             // RollingFileLogger: päivittäinen kierrätys, 7 vrk säilytys, max 10 Mt per tiedosto

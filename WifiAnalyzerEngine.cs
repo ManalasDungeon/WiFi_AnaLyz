@@ -30,6 +30,8 @@ namespace WifiAnalyzerPro
         private readonly LongTermExporter    _lteExporter;
         private readonly PcapRecorder        _pcapRecorder;
         private readonly RouterContainment   _routerContainment;
+        private readonly BlockAuditLog       _blockAudit;
+        private readonly Timer               _blockExpiry;
         private readonly PortScanner         _portScanner = new();
         private readonly MeshTopologyTracker _mesh        = new();
 
@@ -81,18 +83,19 @@ namespace WifiAnalyzerPro
             _exporter          = new ReportExporter(cfg);
             _pcapRecorder      = cfg.EnableAutoCapture ? new PcapRecorder(cfg) : null;
             _routerContainment = new RouterContainment(cfg);
-            var blockAudit     = new BlockAuditLog(_routerContainment,
+            _blockAudit        = new BlockAuditLog(_routerContainment,
                 System.IO.Path.Combine(saveDir, "block_audit.json"));
 
             // Osat viittaavat toisiinsa funktioiden kautta, joten luontijärjestyksellä ei ole väliä
             _capture      = new CaptureService(_services, _pcapRecorder, f => _apTracker.AccountFrame(f), _cts.Token);
             _scan         = new WlanScanController(_services, _cts.Token);
-            var enforcer  = new BlockEnforcer(_services, _routerContainment, blockAudit,
+            var enforcer  = new BlockEnforcer(_services, _routerContainment, _blockAudit,
                 () => _apTracker.ConnectedBssidSafe, () => _detection.GatewayMac);
             _apTracker    = new AccessPointTracker(_services, _channels, _scan, enforcer, _capture.TriggerPcap);
             _detection    = new ThreatDetectionHub(_services, enforcer, _capture.TriggerPcap);
             _periodic     = new PeriodicTasks(_services, _apTracker, _detection, _channels, _mesh, _exporter);
 
+            _blockExpiry = new Timer(_ => ExpireBlocks(), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(30));
             _portScanner.ScanCompleted += OnPortScanCompleted;
             _alerts.Added          += SaveToHistory;
             _capture.StateChanged  += () => CaptureStateChanged?.Invoke();
@@ -104,6 +107,12 @@ namespace WifiAnalyzerPro
             if (cfg.EnableLongTermExport)
                 try { _lteExporter = new LongTermExporter(cfg.SaveDirectory); }
                 catch (Exception ex) { AppLogger.Log($"[Engine] LTE init: {ex.Message}"); }
+        }
+
+        private async void ExpireBlocks()
+        {
+            try { await _blockAudit.ExpireAsync().ConfigureAwait(false); }
+            catch (Exception ex) { AppLogger.Log($"[Esto] Vanheneminen: {ex.Message}"); }
         }
 
         private static WifiDatabase OpenDatabase(string path)
@@ -164,6 +173,7 @@ namespace WifiAnalyzerPro
             try { _cts.Dispose(); } catch { }
             _detection.Dispose();
             try { _db?.Dispose(); } catch { }
+            _blockExpiry.Dispose();
             try { _routerContainment.Dispose(); } catch { }
             AppLogger.Log("[Engine] Disposed");
         }
@@ -259,7 +269,9 @@ namespace WifiAnalyzerPro
         public List<DeauthEvent>    GetRecentDeauths()   => _detection.Deauths.GetRecentEvents();
         public List<(string Host, DateTime LastSeen)> GetDnsHostnames() => _detection.HiddenNodes.GetDnsHostnames();
         public List<(string Sni, DateTime LastSeen)>  GetTlsSnis()      => _detection.HiddenNodes.GetTlsSnis();
-        public List<string>         GetRouterBlockLog()  => _routerContainment.GetBlockLog();
+        public List<BlockAuditEntry> GetBlocks(int max = 20) => _blockAudit.GetRecent(max);
+        /// <summary>Peruu eston reitittimessä. False, jos reititin ei vahvistanut sitä.</summary>
+        public System.Threading.Tasks.Task<bool> UndoBlockAsync(string id) => _blockAudit.UndoAsync(id);
 
         // ── Hälytykset ────────────────────────────────────────────
 
@@ -442,7 +454,7 @@ namespace WifiAnalyzerPro
                                              .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
                 PcapActiveCount   = _pcapRecorder?.ActiveCount ?? 0,
                 PcapRecentFiles   = GetRecentPcapFiles(10),
-                RouterBlockLog    = _routerContainment.GetBlockLog().AsEnumerable().Reverse().Take(20).ToList(),
+                Blocks            = GetBlocks(15).ConvertAll(b => new BlockView(b)),
                 MeshGroups        = _mesh.GetMeshGroups(),
                 RecentRoaming     = _mesh.GetRecentRoaming(15),
                 RecentIncidents   = GetRecentIncidents(1), // selain hakee historian, kun uusin vaihtuu

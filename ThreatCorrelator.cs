@@ -46,6 +46,15 @@ namespace WifiAnalyzerPro
             ThreatIndicator.TrafficSpike   => 20,
             _ => 0
         };
+
+        /// <summary>Voiko havainnon tehdä toisen laitteen nimissä yhdellä väärennetyllä paketilla tai kehyksellä.</summary>
+        public static bool IsSpoofable(ThreatIndicator i) => i is ThreatIndicator.ArpPoisoning or ThreatIndicator.RogueDhcp
+            or ThreatIndicator.ArpSweep or ThreatIndicator.EapolAttack or ThreatIndicator.HoneypotHit
+            or ThreatIndicator.NightActivity or ThreatIndicator.TrafficSpike;
+
+        /// <summary>Riittäisivätkö pelkät vaikeammin väärennettävät havainnot kriittiseen pistemäärään.</summary>
+        public static bool IsSeriousWithoutSpoofable(IEnumerable<ThreatIndicator> indicators)
+            => ThreatCorrelator.CalcScore(indicators.Where(i => !IsSpoofable(i)).ToList()) >= ThreatCorrelator.SeriousScore;
     }
 
     public class CorrelatedThreatAlert
@@ -83,6 +92,8 @@ namespace WifiAnalyzerPro
     /// </summary>
     public sealed class ThreatCorrelator
     {
+        internal const int SeriousScore = 90;
+
         private sealed class DeviceProfile
         {
             public readonly List<(ThreatIndicator Ind, DateTime Time)> Evidence
@@ -193,7 +204,7 @@ namespace WifiAnalyzerPro
             ThreatEscalated?.Invoke(alert);
         }
 
-        private static int CalcScore(List<ThreatIndicator> indicators)
+        internal static int CalcScore(List<ThreatIndicator> indicators)
         {
             if (!indicators.Any()) return 0;
 
@@ -214,7 +225,7 @@ namespace WifiAnalyzerPro
         {
             var indicators = evidence.Select(e => e.Ind).Distinct()
                                      .OrderByDescending(i => ThreatWeights.Of(i)).ToList();
-            int sev = score >= 90 ? 3 : score >= 60 ? 2 : 1;
+            int sev = score >= SeriousScore ? 3 : score >= 60 ? 2 : 1;
 
             return new CorrelatedThreatAlert
             {

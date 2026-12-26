@@ -31,11 +31,14 @@
   <data name="api_id_missing" xml:space="preserve"><value>id or upTo is missing</value></data>
   <data name="api_json_failed" xml:space="preserve"><value>Could not parse the JSON</value></data>
   <data name="api_lan_ip" xml:space="preserve"><value>Enter a local network IPv4 address</value></data>
+  <data name="api_local_only" xml:space="preserve"><value>The dashboard is available only on this computer</value></data>
   <data name="api_open_with_token" xml:space="preserve"><value>Open the dashboard at /?token=&lt;DashboardToken&gt;</value></data>
   <data name="api_pcap_off" xml:space="preserve"><value>Recording is off. Turn on Automatic PCAP in settings and restart the program.</value></data>
   <data name="api_pcap_started" xml:space="preserve"><value>PCAP recording started ({0})</value></data>
   <data name="api_port_scan_started" xml:space="preserve"><value>Port scan started</value></data>
   <data name="api_speed_busy" xml:space="preserve"><value>A test is already running</value></data>
+  <data name="api_too_large" xml:space="preserve"><value>The request is too large</value></data>
+  <data name="api_undo_failed" xml:space="preserve"><value>The router did not confirm the undo. Check the log and try again.</value></data>
   <data name="attack" xml:space="preserve"><value>Attack</value></data>
   <data name="attack_title_1" xml:space="preserve"><value>Deauth storm detected</value></data>
   <data name="attack_title_2" xml:space="preserve"><value>Likely attack</value></data>
@@ -45,7 +48,18 @@
   <data name="best_24" xml:space="preserve"><value>Best 2.4 GHz</value></data>
   <data name="blind_spots" xml:space="preserve"><value>Blind spots</value></data>
   <data name="block_arp" xml:space="preserve"><value>ARP poisoning: gateway spoofing</value></data>
+  <data name="block_blocked" xml:space="preserve"><value>Blocked</value></data>
   <data name="block_correlated" xml:space="preserve"><value>Correlated threat: {0}</value></data>
+  <data name="block_failed" xml:space="preserve"><value>Blocking failed</value></data>
+  <data name="block_note_limit" xml:space="preserve"><value>hourly block limit reached</value></data>
+  <data name="block_note_spoofable" xml:space="preserve"><value>the address may be forged, so it was not blocked automatically</value></data>
+  <data name="block_note_undone" xml:space="preserve"><value>you undid this block recently</value></data>
+  <data name="block_partial" xml:space="preserve"><value>not confirmed by all routers</value></data>
+  <data name="block_pending" xml:space="preserve"><value>Blocking…</value></data>
+  <data name="block_recommended" xml:space="preserve"><value>Recommendation</value></data>
+  <data name="block_undo" xml:space="preserve"><value>Undo</value></data>
+  <data name="block_undone" xml:space="preserve"><value>Undone</value></data>
+  <data name="block_until" xml:space="preserve"><value>ends {0}</value></data>
   <data name="cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="capture_line" xml:space="preserve"><value>Capture {0}</value></data>
   <data name="capture_lost_retry" xml:space="preserve"><value>interrupted, retrying: {0}</value></data>
@@ -119,6 +133,9 @@
   <data name="likely" xml:space="preserve"><value>Likely</value></data>
   <data name="likely_caps" xml:space="preserve"><value>LIKELY</value></data>
   <data name="locale" xml:space="preserve"><value>en-GB</value></data>
+  <data name="login_command" xml:space="preserve"><value>You can also open the page with this command in the program folder:</value></data>
+  <data name="login_restart" xml:space="preserve"><value>This browser is not signed in yet. The program signs it in when it opens the page at startup.</value></data>
+  <data name="login_title" xml:space="preserve"><value>Not signed in</value></data>
   <data name="low_risk" xml:space="preserve"><value>Low risk</value></data>
   <data name="mail_auto" xml:space="preserve"><value>Automatic alert</value></data>
   <data name="mail_explanation" xml:space="preserve"><value>Details</value></data>
@@ -136,6 +153,7 @@
   <data name="msg_correlated" xml:space="preserve"><value>Correlated threat (score={0}): {1} — device {2}</value></data>
   <data name="msg_deauth" xml:space="preserve"><value>Deauth storm: {0} frames in {1} s (Deauth {2}, Disassoc {3}){4} — possible WPA capture attempt</value></data>
   <data name="msg_deauth_bcast" xml:space="preserve"><value>BROADCAST deauth storm: {0} broadcast frames in {1} s — all clients disconnected!{2}</value></data>
+  <data name="msg_device_flood" xml:space="preserve"><value>More than {0} new devices in 10 minutes. The rest are added to the device registry without separate alerts.</value></data>
   <data name="msg_dns_tunnel" xml:space="preserve"><value>DNS tunnel: {0} entropy={1:F2} avglen={2:F0} unique={3:P0} ({4} queries{5})</value></data>
   <data name="msg_honeypot_deauth" xml:space="preserve"><value>Deauth sent to the decoy AP ({0})</value></data>
   <data name="msg_ja3" xml:space="preserve"><value>JA3 fingerprint matches: {0} (hash={1}) device={2}</value></data>
@@ -327,6 +345,7 @@
   <data name="type_CorrelatedThreat" xml:space="preserve"><value>Correlated threat</value></data>
   <data name="type_DeauthBroadcast" xml:space="preserve"><value>Deauth attack</value></data>
   <data name="type_DeauthStorm" xml:space="preserve"><value>Deauth storm</value></data>
+  <data name="type_DeviceFlood" xml:space="preserve"><value>Many new devices</value></data>
   <data name="type_DnsTunnel" xml:space="preserve"><value>DNS tunnel</value></data>
   <data name="type_EapolAttack" xml:space="preserve"><value>Handshake attack</value></data>
   <data name="type_EvilTwin" xml:space="preserve"><value>Evil Twin</value></data>
@@ -355,12 +374,14 @@
   <data name="warn_iprep_needs_ti" xml:space="preserve"><value>⚠ EnableIpReputation has no effect unless EnableThreatIntel is on.</value></data>
   <data name="warn_json_retention" xml:space="preserve"><value>⚠ JsonRetentionHours ({0}) below 1 — reports are deleted at once.</value></data>
   <data name="warn_language" xml:space="preserve"><value>⚠ Language '{0}' is not supported, using Finnish (supported: fi, en).</value></data>
+  <data name="warn_router_http" xml:space="preserve"><value>⚠ The router address starts with http://, so credentials are sent unencrypted. Use an https address.</value></data>
   <data name="warn_rssi_clear" xml:space="preserve"><value>⚠ RssiAlertClearThreshold ({0}) must be greater than RssiAlertThreshold ({1}) for hysteresis to work.</value></data>
   <data name="warn_rssi_high" xml:space="preserve"><value>⚠ RssiAlertThreshold ({0} dBm) above -50 — alerts almost constantly.</value></data>
   <data name="warn_save_dir" xml:space="preserve"><value>⚠ SaveDirectory '{0}' does not exist — it will be created.</value></data>
   <data name="warn_save_interval" xml:space="preserve"><value>⚠ SaveIntervalSeconds ({0}) below 5 s — many disk writes.</value></data>
   <data name="warn_scan_interval" xml:space="preserve"><value>⚠ MinScanIntervalSeconds ({0}) below 5 s — may overload the Wi-Fi adapter.</value></data>
   <data name="warn_scan_timeout" xml:space="preserve"><value>⚠ ScanTimeoutSeconds ({0}) below 3 s.</value></data>
+  <data name="warn_smtp_password_cleared" xml:space="preserve"><value>The SMTP server changed, so the stored password was cleared. Enter the new one in the settings file.</value></data>
   <data name="warn_speed_url" xml:space="preserve"><value>⚠ SpeedTestUrl '{0}' is not a valid URL.</value></data>
   <data name="warn_webhook_url" xml:space="preserve"><value>⚠ AlertWebhookUrl is not a valid URL.</value></data>
   <data name="webhooks" xml:space="preserve"><value>Webhooks</value></data>

@@ -107,7 +107,7 @@ Kaikkien asetusten dataluokka. Ladataan wifi_config.json:sta WifiConfigLoader.Lo
 | EnableHostSensor | false | Windows-verkkopino |
 | EnableNetworkSensor | false | Ethernet SPAN/TAP |
 | NetworkSensorInterface | "" | Ethernet-adapterin nimi |
-| DashboardToken | "" | Bearer-autentikointi |
+| DashboardToken | luodaan automaattisesti | Dashboardin kirjautumistunnus |
 | Enable6GhzSupport | true | 6 GHz -tuki |
 | DetectCaptivePortal | true | Captive portal -tunnistus |
 | SpeedTestIntervalMinutes | 5 | Nopeustestiväli |
@@ -403,9 +403,9 @@ Pitkäaikainen CSV-aikasarjadata. InvariantCulture kaikkiin numeerisiin arvoihin
 
 ---
 
-#### BoundedQueueAndAudit.cs — 244 riviä
+#### BoundedQueue.cs ja BlockAuditLog.cs
 - BoundedQueue<T> — kokorajoitettu FIFO-jono (thread-safe, TailOf()-metodi)
-- BlockAuditLog — esto-toimintojen JSONL-audit-loki rollback-tuella. Lataus lukee rivi kerrallaan (JSONL ei JSON-lista).
+- BlockAuditLog — automaattiset estot: tuntiraja, vanheneminen, peruminen ja JSONL-loki reitittimen vastauksen mukaan. Lataus lukee rivi kerrallaan (JSONL ei JSON-lista).
 
 ---
 

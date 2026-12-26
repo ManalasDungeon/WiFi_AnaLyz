@@ -178,7 +178,30 @@ Kirjoita API-avain tai salasana tiedostoon tavallisena tekstinä. Ohjelma salaa 
 WiFi_AnaLyz.exe --protect-config polku\wifi_config.json
 ```
 
-Jos ajat ohjelmaa Windows-palveluna, aseta `"SecretScope": 1` ennen avainten lisäämistä. Silloin kaikki koneen käyttäjät voivat purkaa ne. `wifi_config.json` ei kuulu versionhallintaan.
+Ohjelma rajaa tiedoston käyttöoikeudet. `wifi_config.json` ei kuulu versionhallintaan.
+
+### Ajo Windows-palveluna
+
+Asenna ohjelma kansioon, johon vain järjestelmänvalvojat voivat kirjoittaa. Muuten kuka tahansa koneen käyttäjä voisi vaihtaa ohjelman ja saada järjestelmän oikeudet. Järjestelmänvalvojan komentokehotteessa:
+
+```bat
+dotnet publish WiFi_AnaLyz.csproj -c Release -o "C:\Program Files\WifiAnalyzerPro"
+sc create WifiAnalyzerPro binPath= "\"C:\Program Files\WifiAnalyzerPro\WiFi_AnaLyz.exe\" --service"
+sc start WifiAnalyzerPro
+```
+
+Aseta palvelun `wifi_config.json`-tiedostoon `"SecretScope": 1` ennen avainten lisäämistä. Ohjelma rajaa tiedoston oikeudet järjestelmänvalvojille, Windowsille, tiedoston omistajalle ja tilille, jolla ohjelma ajetaan. Avaa dashboard samassa kansiossa komennolla `WiFi_AnaLyz.exe --open-dashboard`.
+
+### Automaattinen esto
+
+Oletuksena ohjelma vain suosittelee estoja (`"EnforcementMode": 1`). Kun arvo on `2` ja reititin on määritetty, ohjelma estää laitteita itse. MAC-osoitteen voi väärentää, joten hyökkääjä voisi yrittää saada ohjelman estämään viattoman laitteen. Siksi:
+
+- Havainnoista, jotka yksi väärennetty paketti voi aiheuttaa (ARP, DHCP, Evil Twin), tehdään vain suositus.
+- Estoja tehdään enintään `MaxBlocksPerHour` (5) tunnissa.
+- Esto päättyy `BlockDurationMinutes` (60) minuutin kuluttua; 0 = ei koskaan. Ohjelman on oltava käynnissä, jotta esto purkautuu.
+- Eston voi perua dashboardissa. Ohjelma ei tee samaa estoa uudelleen 24 tuntiin.
+
+Lisää laitteet, joita ei saa koskaan estää, `"ProtectedMacs"`-listaan. Käytä reitittimelle `https://`-osoitetta ja aseta `RouterCertSha256`, jos varmenne on itse allekirjoitettu. OPNsenseen on luotava alias `wifi_blacklist` etukäteen.
 
 ### Monitor-tila
 
@@ -228,7 +251,9 @@ tracker.internal   1    Sisäinen seuranta
 
 ## Web-dashboard
 
-Avaa selaimessa: **http://localhost:8765**
+Ohjelma avaa dashboardin selaimeen käynnistyessään ja kirjaa selaimen sisään. Sen jälkeen myös kirjanmerkki **http://localhost:8765** toimii. Kirjaa toinen selain sisään ajamalla ohjelman kansiossa `WiFi_AnaLyz.exe --open-dashboard`, kun kyseinen selain on oletusselain.
+
+Dashboard vastaa vain tältä koneelta. Kaikki osoitteet, myös `/metrics`, vaativat tunnuksen. Aseta Prometheusta varten oma `DashboardToken` ja lähetä se Bearer-tunnuksena (`authorization: credentials:`).
 
 - Reaaliaikainen SSE-päivitys (~4 s)
 - Top Palvelut -piirakkakaavio (DPI)

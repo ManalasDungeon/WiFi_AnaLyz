@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 
 namespace WifiAnalyzerPro
@@ -217,12 +218,15 @@ namespace WifiAnalyzerPro
         /// Enforce  = Lokitus + ilmoitukset + automaattinen MAC-esto RouterContainment:n kautta.
         /// </summary>
         public EnforcementMode EnforcementMode      { get; set; } = EnforcementMode.Recommend;
+        /// <summary>Automaattisia estoja enintään tunnissa. Raja suojaa siltä, että hyökkääjä teettää estoja.</summary>
+        public int  MaxBlocksPerHour                { get; set; } = 5;
+        /// <summary>Automaattisen eston kesto minuutteina. 0 = esto ei vanhene.</summary>
+        public int  BlockDurationMinutes            { get; set; } = 60;
 
         // ── Dashboard-autentikointi ───────────────────────────────────
         /// <summary>
-        /// Bearer-token /api/* -endpointtien suojaukseen.
-        /// Tyhjä = ei autentikointia (oletus, sopii localhost-käyttöön).
-        /// Aseta esim. satunnainen UUID: "550e8400-e29b-41d4-a716-446655440000"
+        /// Dashboardin kirjautumistunnus. Tyhjän tilalle ohjelma luo satunnaisen, koska ilman sitä mikä
+        /// tahansa koneen ohjelma voisi muuttaa asetuksia. Selain saa tunnuksen, kun ohjelma avaa sivun.
         /// </summary>
         public string DashboardToken               { get; set; } = "";
 
@@ -320,7 +324,11 @@ namespace WifiAnalyzerPro
                 if (cfg.UnreadableSecrets.Count > 0)
                     AppLogger.Log($"[Config] Ei voitu purkaa (toinen Windows-tili tai kone?): " +
                                   string.Join(", ", cfg.UnreadableSecrets.Keys));
-                if (protect) ProtectSecrets(path, cfg.SecretScope);
+                if (protect)
+                {
+                    ProtectSecrets(path, cfg.SecretScope);
+                    PrivateFile.Restrict(path);
+                }
                 return true;
             }
             catch (JsonException ex)
@@ -354,9 +362,28 @@ namespace WifiAnalyzerPro
             try
             {
                 File.WriteAllText(tmp, SerializeProtected(cfg), System.Text.Encoding.UTF8);
+                PrivateFile.Restrict(tmp, path);
                 File.Move(tmp, path, overwrite: true);
             }
             catch (Exception ex) { AppLogger.Log($"[Config] Tallennus: {ex.Message}"); }
+        }
+
+        /// <summary>
+        /// Luo dashboardille satunnaisen tunnuksen, jos sitä ei ole tai sitä ei voi purkaa.
+        /// Jos tallennus ei onnistu, tunnus on voimassa tämän ajon.
+        /// </summary>
+        public static void EnsureDashboardToken(WifiConfig cfg, bool save = true, string path = DefaultPath)
+        {
+            if (!string.IsNullOrEmpty(cfg.DashboardToken)) return;
+            cfg.DashboardToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+            cfg.UnreadableSecrets.Remove(nameof(WifiConfig.DashboardToken));
+            if (!save) return;
+            try
+            {
+                SecretProtector.SetInFile(path, nameof(WifiConfig.DashboardToken), cfg.DashboardToken, cfg.SecretScope);
+                AppLogger.Log("[Config] Dashboardille luotiin kirjautumistunnus");
+            }
+            catch (Exception ex) { AppLogger.Log($"[Config] Dashboardin tunnusta ei voitu tallentaa: {ex.Message}"); }
         }
 
         public static List<string> Validate(WifiConfig cfg)
@@ -364,6 +391,9 @@ namespace WifiAnalyzerPro
             var w = new List<string>();
             if (!L.IsSupported(cfg.Language))
                 w.Add(L.F("warn_language", cfg.Language));
+            if (new[] { cfg.UnifiControllerUrl, cfg.PfSenseUrl, cfg.OPNsenseUrl }
+                .Any(u => u != null && u.TrimStart().StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+                w.Add(L.T("warn_router_http"));
             if (cfg.MinScanIntervalSeconds < 5)
                 w.Add(L.F("warn_scan_interval", cfg.MinScanIntervalSeconds));
             if (cfg.EnableIpReputation && !cfg.EnableThreatIntel)

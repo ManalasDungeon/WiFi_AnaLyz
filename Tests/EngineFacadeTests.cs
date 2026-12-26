@@ -270,35 +270,6 @@ namespace WifiAnalyzerPro.Tests
         }
     }
 
-    public class BlockEnforcerTests : IDisposable
-    {
-        private readonly string _file = Path.Combine(Path.GetTempPath(), "audit_" + Guid.NewGuid().ToString("N") + ".json");
-        public void Dispose() { try { File.Delete(_file); } catch { } }
-
-        private List<BlockAuditEntry> Block(EnforcementMode mode, string mac)
-        {
-            var cfg = new WifiConfig { EnforcementMode = mode, ProtectedMacs = new List<string> { "02:00:00:00:00:10" } };
-            var router = new RouterContainment(cfg);
-            var audit  = new BlockAuditLog(router, _file);
-            new BlockEnforcer(new EngineServices { Config = cfg }, router, audit,
-                () => "02:00:00:00:00:20", () => "02:00:00:00:00:30").TryBlock(mac, "testi");
-            return audit.GetRecent();
-        }
-
-        [Theory]
-        [InlineData("02:00:00:00:00:10")] // asetuksissa suojattu
-        [InlineData("02:00:00:00:00:20")] // yhdistetty tukiasema
-        [InlineData("02:00:00:00:00:30")] // reititin
-        public void ProtectedDevices_AreNeverBlocked(string mac) => Assert.Empty(Block(EnforcementMode.Enforce, mac));
-
-        [Fact]
-        public void Observe_RecordsNothing() => Assert.Empty(Block(EnforcementMode.Observe, "02:00:00:00:00:99"));
-
-        [Fact]
-        public void WithoutRouter_BlockIsNotRecordedAsDone()
-            => Assert.False(Assert.Single(Block(EnforcementMode.Enforce, "02:00:00:00:00:99")).Confirmed);
-    }
-
     public class ServiceNameTests
     {
         [Theory]

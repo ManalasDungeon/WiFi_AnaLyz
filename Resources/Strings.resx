@@ -31,11 +31,14 @@
   <data name="api_id_missing" xml:space="preserve"><value>id tai upTo puuttuu</value></data>
   <data name="api_json_failed" xml:space="preserve"><value>JSON-parsinta epäonnistui</value></data>
   <data name="api_lan_ip" xml:space="preserve"><value>Anna lähiverkon IPv4-osoite</value></data>
+  <data name="api_local_only" xml:space="preserve"><value>Dashboard on käytettävissä vain tältä koneelta</value></data>
   <data name="api_open_with_token" xml:space="preserve"><value>Avaa dashboard osoitteella /?token=&lt;DashboardToken&gt;</value></data>
   <data name="api_pcap_off" xml:space="preserve"><value>Nauhoitus ei ole käytössä. Ota Automaattinen PCAP käyttöön asetuksissa ja käynnistä ohjelma uudelleen.</value></data>
   <data name="api_pcap_started" xml:space="preserve"><value>PCAP-nauhoitus käynnistetty ({0})</value></data>
   <data name="api_port_scan_started" xml:space="preserve"><value>Porttiskannaus käynnistetty</value></data>
   <data name="api_speed_busy" xml:space="preserve"><value>Mittaus on jo käynnissä</value></data>
+  <data name="api_too_large" xml:space="preserve"><value>Pyyntö on liian suuri</value></data>
+  <data name="api_undo_failed" xml:space="preserve"><value>Reititin ei vahvistanut eston perumista. Katso loki ja yritä uudelleen.</value></data>
   <data name="attack" xml:space="preserve"><value>Hyökkäys</value></data>
   <data name="attack_title_1" xml:space="preserve"><value>Deauth-myrsky havaittu</value></data>
   <data name="attack_title_2" xml:space="preserve"><value>Todennäköinen hyökkäys</value></data>
@@ -45,7 +48,18 @@
   <data name="best_24" xml:space="preserve"><value>Paras 2.4 GHz</value></data>
   <data name="blind_spots" xml:space="preserve"><value>Katvealueet</value></data>
   <data name="block_arp" xml:space="preserve"><value>ARP-myrkytys: gateway spoofing</value></data>
+  <data name="block_blocked" xml:space="preserve"><value>Estetty</value></data>
   <data name="block_correlated" xml:space="preserve"><value>Korreloitu uhka: {0}</value></data>
+  <data name="block_failed" xml:space="preserve"><value>Esto epäonnistui</value></data>
+  <data name="block_note_limit" xml:space="preserve"><value>tunnin estoraja täynnä</value></data>
+  <data name="block_note_spoofable" xml:space="preserve"><value>osoite on voitu väärentää, joten ei estetty automaattisesti</value></data>
+  <data name="block_note_undone" xml:space="preserve"><value>peruit eston hiljattain</value></data>
+  <data name="block_partial" xml:space="preserve"><value>kaikki reitittimet eivät vahvistaneet</value></data>
+  <data name="block_pending" xml:space="preserve"><value>Estetään…</value></data>
+  <data name="block_recommended" xml:space="preserve"><value>Suositus</value></data>
+  <data name="block_undo" xml:space="preserve"><value>Peru esto</value></data>
+  <data name="block_undone" xml:space="preserve"><value>Peruttu</value></data>
+  <data name="block_until" xml:space="preserve"><value>päättyy {0}</value></data>
   <data name="cancel" xml:space="preserve"><value>Peruuta</value></data>
   <data name="capture_line" xml:space="preserve"><value>Kaappaus {0}</value></data>
   <data name="capture_lost_retry" xml:space="preserve"><value>katkennut, yritetään uudelleen: {0}</value></data>
@@ -119,6 +133,9 @@
   <data name="likely" xml:space="preserve"><value>Todennäköinen</value></data>
   <data name="likely_caps" xml:space="preserve"><value>TODENNÄKÖINEN</value></data>
   <data name="locale" xml:space="preserve"><value>fi-FI</value></data>
+  <data name="login_command" xml:space="preserve"><value>Voit avata sivun myös tällä komennolla ohjelman kansiossa:</value></data>
+  <data name="login_restart" xml:space="preserve"><value>Tämä selain ei ole vielä kirjautunut. Ohjelma kirjaa selaimen sisään, kun se avaa sivun käynnistyessään.</value></data>
+  <data name="login_title" xml:space="preserve"><value>Kirjautuminen puuttuu</value></data>
   <data name="low_risk" xml:space="preserve"><value>Matala riski</value></data>
   <data name="mail_auto" xml:space="preserve"><value>Automaattinen hälytys</value></data>
   <data name="mail_explanation" xml:space="preserve"><value>Selitys</value></data>
@@ -136,6 +153,7 @@
   <data name="msg_correlated" xml:space="preserve"><value>Korreloitu uhka (score={0}): {1} — laite {2}</value></data>
   <data name="msg_deauth" xml:space="preserve"><value>Deauth-myrsky: {0} kehystä {1} s (Deauth {2}, Disassoc {3}){4} — mahdollinen WPA-kaappausyritys</value></data>
   <data name="msg_deauth_bcast" xml:space="preserve"><value>BROADCAST Deauth-myrsky: {0} broadcast-kehystä {1} s — kaikki asiakkaat irrotettiin!{2}</value></data>
+  <data name="msg_device_flood" xml:space="preserve"><value>Yli {0} uutta laitetta 10 minuutissa. Loput kirjataan laiterekisteriin ilman omaa hälytystä.</value></data>
   <data name="msg_dns_tunnel" xml:space="preserve"><value>DNS-tunneli: {0} entropy={1:F2} avglen={2:F0} unique={3:P0} ({4} kyselyä{5})</value></data>
   <data name="msg_honeypot_deauth" xml:space="preserve"><value>Deauth lähetetty decoy AP:lle ({0})</value></data>
   <data name="msg_ja3" xml:space="preserve"><value>JA3-sormenjälki täsmää: {0} (hash={1}) laite={2}</value></data>
@@ -327,6 +345,7 @@
   <data name="type_CorrelatedThreat" xml:space="preserve"><value>Yhdistetty uhka</value></data>
   <data name="type_DeauthBroadcast" xml:space="preserve"><value>Deauth-hyökkäys</value></data>
   <data name="type_DeauthStorm" xml:space="preserve"><value>Deauth-myrsky</value></data>
+  <data name="type_DeviceFlood" xml:space="preserve"><value>Paljon uusia laitteita</value></data>
   <data name="type_DnsTunnel" xml:space="preserve"><value>DNS-tunneli</value></data>
   <data name="type_EapolAttack" xml:space="preserve"><value>Kättelyhyökkäys</value></data>
   <data name="type_EvilTwin" xml:space="preserve"><value>Väärennetty verkko</value></data>
@@ -355,12 +374,14 @@
   <data name="warn_iprep_needs_ti" xml:space="preserve"><value>⚠ EnableIpReputation ei vaikuta, ellei EnableThreatIntel ole päällä.</value></data>
   <data name="warn_json_retention" xml:space="preserve"><value>⚠ JsonRetentionHours ({0}) alle 1 — raportit poistetaan heti.</value></data>
   <data name="warn_language" xml:space="preserve"><value>⚠ Language '{0}' ei ole tuettu, käytössä suomi (tuetut: fi, en).</value></data>
+  <data name="warn_router_http" xml:space="preserve"><value>⚠ Reitittimen osoite alkaa http://, joten tunnukset lähetetään salaamattomina. Käytä https-osoitetta.</value></data>
   <data name="warn_rssi_clear" xml:space="preserve"><value>⚠ RssiAlertClearThreshold ({0}) pitää olla suurempi kuin RssiAlertThreshold ({1}) jotta hystereesi toimii.</value></data>
   <data name="warn_rssi_high" xml:space="preserve"><value>⚠ RssiAlertThreshold ({0} dBm) yli -50 — hälyttää lähes jatkuvasti.</value></data>
   <data name="warn_save_dir" xml:space="preserve"><value>⚠ SaveDirectory '{0}' ei ole olemassa — luodaan automaattisesti.</value></data>
   <data name="warn_save_interval" xml:space="preserve"><value>⚠ SaveIntervalSeconds ({0}) alle 5 s — paljon levykirjoituksia.</value></data>
   <data name="warn_scan_interval" xml:space="preserve"><value>⚠ MinScanIntervalSeconds ({0}) alle 5 s — voi kuormittaa WiFi-adapteria.</value></data>
   <data name="warn_scan_timeout" xml:space="preserve"><value>⚠ ScanTimeoutSeconds ({0}) alle 3 s.</value></data>
+  <data name="warn_smtp_password_cleared" xml:space="preserve"><value>SMTP-palvelin vaihtui, joten tallennettu salasana tyhjennettiin. Kirjoita uusi asetustiedostoon.</value></data>
   <data name="warn_speed_url" xml:space="preserve"><value>⚠ SpeedTestUrl '{0}' ei ole kelvollinen URL.</value></data>
   <data name="warn_webhook_url" xml:space="preserve"><value>⚠ AlertWebhookUrl ei ole kelvollinen URL.</value></data>
   <data name="webhooks" xml:space="preserve"><value>Webhookit</value></data>

@@ -248,7 +248,7 @@ namespace WifiAnalyzerPro
 
         private static string RunNetsh(string args)
         {
-            var psi = new ProcessStartInfo("netsh", args)
+            var psi = new ProcessStartInfo(SystemTools.PathOf("netsh"), args)
             {
                 RedirectStandardOutput = true,
                 UseShellExecute        = false,
