@@ -240,6 +240,7 @@ namespace WifiAnalyzerPro
 
                 if (isNew)
                 {
+                    MakeRoomForDevice();
                     using var ins = _conn.CreateCommand();
                     ins.CommandText = @"
                         INSERT INTO devices (mac,vendor,last_ip,hostname,first_seen,last_seen)
@@ -269,6 +270,27 @@ namespace WifiAnalyzerPro
                 }
                 return isNew;
             }
+        }
+
+        internal const int MaxDevices = 2000;
+
+        /// <summary>
+        /// Pitää rekisterin rajallisena, vaikka verkkoon syötettäisiin keksittyjä osoitteita. Ensin poistuvat
+        /// harvimmin nähdyt. Luotettuja ja nimettyjä laitteita ei poisteta.
+        /// </summary>
+        private void MakeRoomForDevice()
+        {
+            using var count = _conn.CreateCommand();
+            count.CommandText = "SELECT COUNT(*) FROM devices";
+            long excess = Convert.ToInt64(count.ExecuteScalar()) - MaxDevices + 1;
+            if (excess <= 0) return;
+            using var del = _conn.CreateCommand();
+            del.CommandText = @"
+                DELETE FROM devices WHERE id IN (
+                    SELECT id FROM devices WHERE COALESCE(trusted,0)=0 AND COALESCE(notes,'')=''
+                    ORDER BY seen_count, last_seen LIMIT $n)";
+            del.Parameters.AddWithValue("$n", excess + 100); // useampi kerralla, ettei jokainen uusi laite aiheuta poistoa
+            del.ExecuteNonQuery();
         }
 
         /// <summary>Hakee kaikki tunnetut laitteet.</summary>

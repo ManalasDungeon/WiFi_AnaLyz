@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -12,55 +11,51 @@ namespace WifiAnalyzerPro
     {
         private readonly EngineServices    _services;
         private readonly WifiDatabase      _db;
-        private readonly RouterContainment _routerContainment;
+        private readonly IRouterBlocker    _router;
         private readonly BlockAuditLog     _blockAudit;
         private readonly Func<string>      _connectedBssid;
         private readonly Func<string>      _gatewayMac;
         private WifiConfig _cfg => _services.Config;
 
-        public BlockEnforcer(EngineServices services, RouterContainment routerContainment, BlockAuditLog blockAudit,
+        public BlockEnforcer(EngineServices services, IRouterBlocker router, BlockAuditLog blockAudit,
             Func<string> connectedBssid, Func<string> gatewayMac)
         {
             _services          = services;
             _db                = services.Db;
-            _routerContainment = routerContainment;
+            _router            = router;
             _blockAudit        = blockAudit;
             _connectedBssid    = connectedBssid;
             _gatewayMac        = gatewayMac;
         }
 
         /// <summary>
-        /// Estää MAC:n vain jos EnforcementMode == Enforce.
-        /// Recommend-tilassa lähettää vain hälytyksen ilman estoa.
-        /// Observe-tilassa ei tee mitään.
+        /// Estää laitteen, jos EnforcementMode on Enforce. Muuten kirjaa enintään suosituksen.
         /// </summary>
-        public void TryBlock(string mac, string reason, int severity = 2)
+        /// <param name="spoofable">
+        /// Havainto perustuu osoitteeseen, jonka kuka tahansa voi väärentää yhdellä paketilla. Siitä tehdään
+        /// aina vain suositus: muuten hyökkääjä voisi katkaista minkä tahansa laitteen yhteyden.
+        /// </param>
+        public void TryBlock(string mac, string reason, bool spoofable, int severity = 2)
         {
-            if (string.IsNullOrEmpty(mac)) return;
+            var cfg = _cfg;
+            if (string.IsNullOrEmpty(mac) || cfg.EnforcementMode == EnforcementMode.Observe) return;
             if (BlockGuard.IsProtected(mac, GetProtectedMacs(mac)))
             {
-                AppLogger.Log($"[Enforce] {mac} on suojattu laite — ei estetä ({reason})");
+                AppLogger.Log($"[Esto] {mac} on suojattu laite, ei estetä ({reason})");
                 return;
             }
-            AppLogger.Log($"[Enforce:{_cfg.EnforcementMode}] {mac} — {reason}");
-            switch (_cfg.EnforcementMode)
-            {
-                case EnforcementMode.Enforce when !_routerContainment.HasTargets:
-                    // Ilman reititintä estoa ei tapahdu, joten sitä ei kirjata toteutuneeksi
-                    _blockAudit?.Record(mac, reason, severity, confirmed: false);
-                    break;
-                case EnforcementMode.Enforce:
-                    _routerContainment?.BlockMac(mac, reason);
-                    _blockAudit?.Record(mac, reason, severity, confirmed: true);
-                    break;
-                case EnforcementMode.Recommend:
-                    // Hälytys on jo lähetetty kutsuvassa koodissa
-                    _blockAudit?.Record(mac, reason, severity, confirmed: false);
-                    break;
-                case EnforcementMode.Observe:
-                    // Vain lokitus — tehty AppLogger.Log:ssa yllä
-                    break;
-            }
+            if (cfg.EnforcementMode != EnforcementMode.Enforce || !_router.HasTargets)
+                _blockAudit.Recommend(mac, reason, severity);
+            else if (spoofable)
+                _blockAudit.Recommend(mac, reason, severity, "spoofable");
+            else
+                _ = BlockInBackground(mac, reason, severity, cfg);
+        }
+
+        private async System.Threading.Tasks.Task BlockInBackground(string mac, string reason, int severity, WifiConfig cfg)
+        {
+            try { await _blockAudit.BlockAsync(mac, reason, severity, cfg.MaxBlocksPerHour, cfg.BlockDurationMinutes); }
+            catch (Exception ex) { AppLogger.Log($"[Esto] {mac}: {ex.Message}"); }
         }
 
         /// <summary>Laitteet, joita ei koskaan estetä: omat, reititin, yhdistetty tukiasema ja luotetut.</summary>

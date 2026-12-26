@@ -34,6 +34,8 @@ namespace WifiAnalyzerPro
         public Func<int, int, bool, List<IncidentRecord>> GetHistory { get; set; }
         /// <summary>Käynnistää nopeusmittauksen. Palauttaa false, jos edellinen on kesken.</summary>
         public Func<bool> OnSpeedTest { get; set; }
+        /// <summary>Peruu eston. Palauttaa false, jos reititin ei vahvistanut sitä.</summary>
+        public Func<string, Task<bool>> OnUndoBlock { get; set; }
         public Action<long> OnResolveIncident { get; set; }
         public Action<long> OnResolveIncidentsUpTo { get; set; }
 
@@ -47,6 +49,7 @@ namespace WifiAnalyzerPro
             OnStartPcap            = reason => engine.StartManualPcap(reason);
             OnRenameDevice         = engine.RenameDevice;
             GetHistory             = engine.GetHistory;
+            OnUndoBlock            = engine.UndoBlockAsync;
             OnResolveIncident      = engine.ResolveIncident;
             OnResolveIncidentsUpTo = engine.ResolveIncidentsUpTo;
         }
@@ -290,14 +293,28 @@ namespace WifiAnalyzerPro
             try
             {
                 string path = ctx.Request.Url?.AbsolutePath ?? "/";
+                foreach (var (name, value) in SecurityHeaders) ctx.Response.Headers[name] = value;
 
-                // ── Autentikointi (jos DashboardToken asetettu) ─────────
-                // Ohitetaan / (HTML-sivu) ja /metrics (Prometheus-standardi ei tue autentikointia)
-                if (path != "/metrics" && !IsAuthorized(ctx.Request))
+                if (!IsLocal(ctx.Request.RemoteEndPoint?.Address, ctx.Request.UserHostName))
+                {
+                    AppLogger.Log($"[Web] Estetty pyyntö muualta: {ctx.Request.RemoteEndPoint}");
+                    SendJson(ctx, ErrorJson("api_local_only"), 403);
+                    return;
+                }
+
+                // Koskee kaikkia osoitteita. Prometheus lähettää tunnuksen Authorization-otsikossa.
+                if (!IsAuthorized(ctx.Request))
                 {
                     AppLogger.Log($"[Web] 401 {path} {ctx.Request.RemoteEndPoint}");
                     ctx.Response.Headers["WWW-Authenticate"] = "Bearer realm=\"WifiAnalyzerPro\"";
-                    SendJson(ctx, ErrorJson("api_open_with_token"), 401);
+                    if (path == "/")
+                    {
+                        ctx.Response.StatusCode = 401;
+                        WriteResponse(ctx, L.FillHtml("<!DOCTYPE html><html lang='{{lang}}'><meta charset='utf-8'><title>Wi-Fi Analyzer Pro</title>" +
+                            "<body style='font:16px/1.5 system-ui;max-width:34em;margin:15vh auto;padding:0 1em'><h1>{{login_title}}</h1>" +
+                            "<p>{{login_restart}}</p><p>{{login_command}}</p><pre>WiFi_AnaLyz.exe --open-dashboard</pre>"), "text/html; charset=utf-8");
+                    }
+                    else SendJson(ctx, ErrorJson("api_open_with_token"), 401);
                     return;
                 }
 
@@ -316,7 +333,7 @@ namespace WifiAnalyzerPro
                     !string.IsNullOrEmpty(ctx.Request.QueryString["token"]))
                 {
                     ctx.Response.Headers["Set-Cookie"] =
-                        $"{TokenCookie}={HashToken(_cfg.DashboardToken)}; HttpOnly; SameSite=Strict; Path=/";
+                        $"{TokenCookie}={HashToken(_cfg.DashboardToken)}; HttpOnly; SameSite=Strict; Path=/; Max-Age={CookieSeconds}";
                     ctx.Response.Redirect("/");
                     ctx.Response.Close();
                     return;
@@ -337,6 +354,7 @@ namespace WifiAnalyzerPro
                     case "/api/pcap":        HandlePcap(ctx);    break;
                     case "/api/speedtest":   HandleSpeedTest(ctx); break;
                     case "/api/device-name": HandleRename(ctx);  break;
+                    case "/api/blocks/undo": HandleUndoBlock(ctx); break;
                     case "/api/history":     HandleHistory(ctx); break;
                     case "/api/history/resolve": HandleResolve(ctx); break;
                     case "/metrics":         HandleMetrics(ctx); break;
@@ -352,8 +370,45 @@ namespace WifiAnalyzerPro
                         break;
                 }
             }
+            catch (BodyTooLargeException)
+            {
+                try { SendJson(ctx, ErrorJson("api_too_large"), 413); } catch { }
+            }
             catch (Exception ex) { AppLogger.Log($"[Web] Request: {ex.Message}"); }
         }
+
+        // Sivua ei saa upottaa toiselle sivustolle, koska sen painikkeita voisi silloin painattaa huijaamalla.
+        // Sisäiset skriptit sallitaan, koska painikkeet käyttävät onclick-määritteitä.
+        private static readonly (string Name, string Value)[] SecurityHeaders =
+        {
+            ("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+                "img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
+            ("X-Frame-Options", "DENY"),
+            ("X-Content-Type-Options", "nosniff"),
+            ("Referrer-Policy", "no-referrer")
+        };
+
+        /// <summary>Pyyntö tulee tältä koneelta ja tämän koneen nimellä (esto DNS rebinding -hyökkäykselle).</summary>
+        internal static bool IsLocal(System.Net.IPAddress from, string host)
+        {
+            if (from == null || !System.Net.IPAddress.IsLoopback(from) || host == null) return false;
+            string name = host.StartsWith('[') ? host[..(host.IndexOf(']') + 1)] : host.Split(':')[0];
+            return name.ToLowerInvariant() is "localhost" or "127.0.0.1" or "[::1]";
+        }
+
+        private const int MaxBodyBytes = 64 * 1024;
+        private sealed class BodyTooLargeException : Exception { }
+
+        private static string ReadBody(HttpListenerRequest req)
+        {
+            if (req.ContentLength64 > MaxBodyBytes) throw new BodyTooLargeException();
+            var buffer = new byte[MaxBodyBytes + 1]; // pituutta ei aina kerrota etukäteen
+            int read = req.InputStream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+            if (read > MaxBodyBytes) throw new BodyTooLargeException();
+            return new System.IO.StreamReader(new System.IO.MemoryStream(buffer, 0, read), Encoding.UTF8).ReadToEnd();
+        }
+
+        private const int CookieSeconds = 90 * 24 * 3600;
 
         /// <summary>
         /// Tarkistaa Authorization: Bearer -tokenin tai ?token= query-parametrin.
@@ -362,10 +417,18 @@ namespace WifiAnalyzerPro
         private const string TokenCookie = "wap_session";
 
         /// <summary>Selaimessa avattava osoite, tarvittaessa tokenin kanssa.</summary>
-        public string LaunchUrl => string.IsNullOrEmpty(_cfg.DashboardToken)
-            ? Status : $"{Status}/?token={Uri.EscapeDataString(_cfg.DashboardToken)}";
+        public string LaunchUrl => UrlFor(Status);
 
-        public void ApplyConfig(WifiConfig cfg) { if (cfg != null) _cfg = cfg; }
+        internal string UrlFor(string root) => string.IsNullOrEmpty(_cfg.DashboardToken)
+            ? root : $"{root}/?token={Uri.EscapeDataString(_cfg.DashboardToken)}";
+
+        public void ApplyConfig(WifiConfig cfg)
+        {
+            if (cfg == null) return;
+            // Tiedostosta puuttuva tunnus ei poista kirjautumista kesken ajon
+            if (string.IsNullOrEmpty(cfg.DashboardToken)) cfg.DashboardToken = _cfg.DashboardToken;
+            _cfg = cfg;
+        }
 
         internal static bool IsSafePost(string origin, string host, string contentType)
         {
@@ -454,9 +517,7 @@ namespace WifiAnalyzerPro
         {
             try
             {
-                using var reader = new System.IO.StreamReader(
-                    ctx.Request.InputStream, System.Text.Encoding.UTF8);
-                string body = reader.ReadToEnd();
+                string body = ReadBody(ctx.Request);
 
                 if (string.IsNullOrWhiteSpace(body))
                 {
@@ -516,7 +577,18 @@ namespace WifiAnalyzerPro
                     current.DiscordWebhookUrl = patch.DiscordWebhookUrl;
                 if (patch.SlackWebhookUrl != null && patch.SlackWebhookUrl != "***")
                     current.SlackWebhookUrl = patch.SlackWebhookUrl;
-                if (patch.SmtpHost != null)       current.SmtpHost = patch.SmtpHost;
+                bool smtpPasswordCleared = false;
+                if (patch.SmtpHost != null)
+                {
+                    // Tallennettua salasanaa ei lähetetä palvelimelle, jota varten sitä ei annettu
+                    if (!string.Equals(patch.SmtpHost.Trim(), (current.SmtpHost ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        smtpPasswordCleared  = !string.IsNullOrEmpty(current.SmtpPassword);
+                        current.SmtpPassword = "";
+                        current.UnreadableSecrets.Remove(nameof(WifiConfig.SmtpPassword));
+                    }
+                    current.SmtpHost = patch.SmtpHost;
+                }
                 if (patch.SmtpPort.HasValue)      current.SmtpPort = patch.SmtpPort.Value;
                 if (patch.SmtpTo != null)         current.SmtpTo   = patch.SmtpTo;
                 if (patch.EnableThreatIntel.HasValue)
@@ -537,12 +609,13 @@ namespace WifiAnalyzerPro
 
                 // Validoi
                 var warnings = WifiConfigLoader.Validate(current);
+                if (smtpPasswordCleared) warnings.Add(L.T("warn_smtp_password_cleared"));
 
                 // Tallenna tiedostoon
                 WifiConfigLoader.Save(current, cfgPath);
 
                 // Ilmoita enginelle (hot-reload)
-                _cfg = current;
+                ApplyConfig(current);
                 OnConfigChanged?.Invoke(current);
 
                 AppLogger.Log($"[Web] Konfiguraatio päivitetty selaimen kautta");
@@ -552,7 +625,7 @@ namespace WifiAnalyzerPro
                     : "{\"ok\":true}";
                 WriteJson(ctx, resp);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not BodyTooLargeException)
             {
                 AppLogger.Log($"[Web] ConfigPost: {ex.Message}");
                 ctx.Response.StatusCode = 500;
@@ -718,8 +791,7 @@ namespace WifiAnalyzerPro
 
             try
             {
-                string body = new System.IO.StreamReader(
-                    ctx.Request.InputStream, System.Text.Encoding.UTF8).ReadToEnd();
+                string body = ReadBody(ctx.Request);
                 var req = System.Text.Json.JsonSerializer.Deserialize
                     <System.Collections.Generic.Dictionary<string, string>>(body);
 
@@ -738,7 +810,7 @@ namespace WifiAnalyzerPro
 
                 SendJson(ctx, JsonSerializer.Serialize(new { status = "ok", ip, message = L.T("api_port_scan_started") }));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not BodyTooLargeException)
             {
                 SendJson(ctx, JsonSerializer.Serialize(new { error = ex.Message }), 500);
             }
@@ -762,8 +834,7 @@ namespace WifiAnalyzerPro
 
             try
             {
-                string body = new System.IO.StreamReader(
-                    ctx.Request.InputStream, System.Text.Encoding.UTF8).ReadToEnd();
+                string body = ReadBody(ctx.Request);
                 var req = System.Text.Json.JsonSerializer.Deserialize
                     <System.Collections.Generic.Dictionary<string, string>>(body);
 
@@ -775,7 +846,7 @@ namespace WifiAnalyzerPro
 
                 SendJson(ctx, JsonSerializer.Serialize(new { status = "ok", mac, trusted }));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not BodyTooLargeException)
             {
                 SendJson(ctx, JsonSerializer.Serialize(new { error = ex.Message }), 500);
             }
@@ -788,8 +859,7 @@ namespace WifiAnalyzerPro
             { ctx.Response.StatusCode = 405; ctx.Response.Close(); return null; }
             try
             {
-                using var reader = new System.IO.StreamReader(ctx.Request.InputStream, Encoding.UTF8);
-                var req = JsonSerializer.Deserialize<Dictionary<string, string>>(reader.ReadToEnd());
+                var req = JsonSerializer.Deserialize<Dictionary<string, string>>(ReadBody(ctx.Request));
                 if (req != null) return req;
             }
             catch (JsonException) { }
@@ -811,6 +881,14 @@ namespace WifiAnalyzerPro
             if (req == null) return;
             bool ok = OnRenameDevice?.Invoke(req.GetValueOrDefault("mac"), req.GetValueOrDefault("name")) == true;
             SendJson(ctx, ok ? "{\"status\":\"ok\"}" : ErrorJson("api_device_missing"), ok ? 200 : 404);
+        }
+
+        private void HandleUndoBlock(HttpListenerContext ctx)
+        {
+            var req = ReadPost(ctx);
+            if (req == null) return;
+            bool ok = OnUndoBlock?.Invoke(req.GetValueOrDefault("id")).GetAwaiter().GetResult() == true;
+            SendJson(ctx, ok ? "{\"status\":\"ok\"}" : ErrorJson("api_undo_failed"), ok ? 200 : 502);
         }
 
         private void HandleHistory(HttpListenerContext ctx)
@@ -854,8 +932,7 @@ namespace WifiAnalyzerPro
 
             try
             {
-                string body = new System.IO.StreamReader(
-                    ctx.Request.InputStream, System.Text.Encoding.UTF8).ReadToEnd();
+                string body = ReadBody(ctx.Request);
                 var req = System.Text.Json.JsonSerializer.Deserialize
                     <System.Collections.Generic.Dictionary<string, string>>(body);
                 string reason = req?.GetValueOrDefault("reason") ?? "Manual";
@@ -869,7 +946,7 @@ namespace WifiAnalyzerPro
                     SendJson(ctx, ErrorJson("api_pcap_off"), 503);
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not BodyTooLargeException)
             {
                 SendJson(ctx, JsonSerializer.Serialize(new { error = ex.Message }), 500);
             }
@@ -927,7 +1004,25 @@ namespace WifiAnalyzerPro
         public void Dispose() { Stop(); _cts?.Dispose(); }
     }
 
-    /// <summary>Tietorakenne dashboard-snapshottia varten.</summary>
+    /// <summary>Esto tai suositus dashboardissa.</summary>
+    public sealed class BlockView
+    {
+        public BlockView(BlockAuditEntry e)
+        {
+            Id = e.Id; Time = e.Time; Mac = e.MacAddress; Reason = e.Reason;
+            State = e.State.ToString(); Note = e.Note; ExpiresAt = e.ExpiresAt; Partial = e.Confirmed && e.Failed;
+        }
+        public string    Id        { get; }
+        public DateTime  Time      { get; }
+        public string    Mac       { get; }
+        public string    Reason    { get; }
+        public string    State     { get; }
+        public string    Note      { get; }
+        public DateTime? ExpiresAt { get; }
+        /// <summary>Kaikki reitittimet eivät vahvistaneet estoa.</summary>
+        public bool      Partial   { get; }
+    }
+
     /// <summary>Tietorakenne dashboard-snapshottia varten.</summary>
     public class DashboardData
     {
@@ -966,7 +1061,8 @@ namespace WifiAnalyzerPro
         /// <summary>Viimeisin PCAP-tiedostopolut (max 10).</summary>
         public List<string>              PcapRecentFiles   { get; set; }
         /// <summary>Reititimille lähetetyt MAC-esto-log-rivit (max 20).</summary>
-        public List<string>              RouterBlockLog    { get; set; }
+        /// <summary>Automaattiset estot ja suositukset, voimassa olevat ensin.</summary>
+        public List<BlockView>           Blocks            { get; set; }
         /// <summary>EAPOL-kättelyaktiivisuus (PMKID-hyökkäysmalli).</summary>
         public List<EapolTracker.EapolSummaryEntry> EapolSummary { get; set; }
         /// <summary>Honeypot-havainnot (Probe Request -ansa).</summary>

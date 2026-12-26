@@ -892,7 +892,7 @@ namespace WifiAnalyzerPro
             try
             {
                 var psi = new ProcessStartInfo(
-                    executable,
+                    SystemTools.PathOf(executable),
                     arguments)
                 {
                     UseShellExecute = false,

@@ -286,7 +286,7 @@ namespace WifiAnalyzerPro
                 {
                     bool isNew = _db.UpsertDevice(senderMac,
                         _oui.Lookup(senderMac), senderIp);
-                    if (isNew)
+                    if (isNew && MayReportNewDevice(senderMac))
                     {
                         string msg = L.F("msg_new_device", senderMac, _oui.Lookup(senderMac), senderIp);
                         _alerts.Add("NewDevice", senderMac, msg);
@@ -374,7 +374,7 @@ namespace WifiAnalyzerPro
                 _correlator.AddIndicator(alert.AttackerMac, ThreatIndicator.ArpPoisoning,
                     _oui.Lookup(alert.AttackerMac));
                 if (sev == 3)
-                    _enforcer.TryBlock(alert.AttackerMac, L.T("block_arp"));
+                    _enforcer.TryBlock(alert.AttackerMac, L.T("block_arp"), spoofable: true);
             };
 
 
@@ -385,8 +385,29 @@ namespace WifiAnalyzerPro
                 _alertDispatcher?.SendAsync(L.T("type_CorrelatedThreat"), alert.MacAddress,
                     alert.Detail, alert.Severity);
                 if (alert.Severity >= 3)
-                    _enforcer.TryBlock(alert.MacAddress, L.F("block_correlated", string.Join("+", alert.Indicators)));
+                    _enforcer.TryBlock(alert.MacAddress, L.F("block_correlated", string.Join("+", alert.Indicators)),
+                        spoofable: !ThreatWeights.IsSeriousWithoutSpoofable(alert.Indicators));
             };
+        }
+
+        private const int MaxNewDeviceAlerts = 30;
+        private readonly object _newDeviceLock = new();
+        private DateTime _newDeviceWindow;
+        private int      _newDevices;
+
+        /// <summary>Rajoittaa uusien laitteiden hälytyksiä, jotta keksityt osoitteet eivät täytä historiaa.</summary>
+        private bool MayReportNewDevice(string mac)
+        {
+            lock (_newDeviceLock)
+            {
+                if (DateTime.UtcNow - _newDeviceWindow > TimeSpan.FromMinutes(10)) { _newDeviceWindow = DateTime.UtcNow; _newDevices = 0; }
+                if (++_newDevices <= MaxNewDeviceAlerts) return true;
+                if (_newDevices > MaxNewDeviceAlerts + 1) return false;
+            }
+            string msg = L.F("msg_device_flood", MaxNewDeviceAlerts);
+            _alerts.Add("DeviceFlood", "-", msg);
+            _alertDispatcher?.SendAsync(L.T("type_DeviceFlood"), mac, msg, 2);
+            return false;
         }
 
         /// <summary>Vie uhkatiedustelun osuman hälytyksiin, tietokantaan ja estoon.</summary>
@@ -399,7 +420,7 @@ namespace WifiAnalyzerPro
             _alertDispatcher?.SendAsync(type, target, detail, sev);
 
             if (sev == 3 && !string.IsNullOrEmpty(sourceMac))
-                _enforcer.TryBlock(sourceMac, $"ThreatIntel: {target}");
+                _enforcer.TryBlock(sourceMac, $"ThreatIntel: {target}", spoofable: false);
 
             _tiHits.Enqueue(ti);
             // Rajatapaus ei saa nostaa oman koneen uhkatasoa muiden havaintojen kanssa

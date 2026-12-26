@@ -9,7 +9,7 @@ namespace WifiAnalyzerPro
     /// Windows Service -wrapperi WifiAnalyzerPro:lle.
     ///
     /// Asennus (Admin-komentokehote):
-    ///   sc create WifiAnalyzerPro binPath= "C:\polku\WiFi_AnaLyz.exe --service"
+    ///   sc create WifiAnalyzerPro binPath= "\"C:\Program Files\WifiAnalyzerPro\WiFi_AnaLyz.exe\" --service"
     ///   sc description WifiAnalyzerPro "Reaaliaikainen Wi-Fi-analysointi ja tietoturva"
     ///   sc start WifiAnalyzerPro
     ///
@@ -17,7 +17,10 @@ namespace WifiAnalyzerPro
     ///   sc stop WifiAnalyzerPro
     ///   sc delete WifiAnalyzerPro
     ///
-    /// HUOMIO: Npcap vaatii oikeudet — aja palvelu LocalSystem-tilillä tai
+    /// HUOMIO: Ohjelman on oltava kansiossa, johon vain järjestelmänvalvojat voivat kirjoittaa. Muuten
+    /// kuka tahansa koneen käyttäjä voi vaihtaa ohjelman ja saada LocalSystem-oikeudet.
+    ///
+    /// Npcap vaatii oikeudet — aja palvelu LocalSystem-tilillä tai
     /// lisää palvelutili Npcap-ryhmään.
     ///
     /// Aktivointi Program.cs:ssa:
@@ -91,6 +94,12 @@ namespace WifiAnalyzerPro
 
                 if (configError != null) AppLogger.Log($"[Service] ASETUKSET VIALLISET, käytetään oletuksia: {configError}");
                 AppLogger.Log($"[Service] Konfiguraatio ladattu: port={cfg.WebDashboardPort}");
+
+                // Käyttäjä avaa sivun komennolla --open-dashboard, joten hänen pitää voida purkaa tunnus
+                if (cfg.SecretScope == SecretScope.LocalMachine)
+                    WifiConfigLoader.EnsureDashboardToken(cfg, save: configError == null);
+                else if (string.IsNullOrEmpty(cfg.DashboardToken))
+                    AppLogger.Log("[Service] VAROITUS: dashboard on ilman kirjautumista. Aseta \"SecretScope\": 1 ja käynnistä palvelu uudelleen.");
 
                 engine = new WifiAnalyzerEngine(cfg);
 

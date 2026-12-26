@@ -79,7 +79,7 @@ WifiAnalyzerPro is a Windows console application with a live web dashboard. It s
 
 ![Web dashboard](docs/dashboard.png)
 
-*Web dashboard with example data. The user interface is in Finnish.*
+*Web dashboard with example data. The user interface is available in English and Finnish.*
 
 ---
 
@@ -181,7 +181,30 @@ Enter an API key or password as plain text. The app encrypts it with Windows DPA
 WiFi_AnaLyz.exe --protect-config path\to\wifi_config.json
 ```
 
-When running as a Windows service, set `"SecretScope": 1` before adding keys. All users of the machine can then decrypt them. `wifi_config.json` is excluded from version control.
+The app limits the file's permissions. `wifi_config.json` is excluded from version control.
+
+### Running as a Windows service
+
+Install the app in a folder that only administrators can write to. Otherwise any user of the computer could replace the program and gain system rights. In an administrator command prompt:
+
+```bat
+dotnet publish WiFi_AnaLyz.csproj -c Release -o "C:\Program Files\WifiAnalyzerPro"
+sc create WifiAnalyzerPro binPath= "\"C:\Program Files\WifiAnalyzerPro\WiFi_AnaLyz.exe\" --service"
+sc start WifiAnalyzerPro
+```
+
+Set `"SecretScope": 1` in the service's `wifi_config.json` before adding keys. The app limits the file's permissions to administrators, Windows, the file's owner and the account that runs the app. Open the dashboard with `WiFi_AnaLyz.exe --open-dashboard` in the same folder.
+
+### Automatic blocking
+
+The default mode only recommends blocks (`"EnforcementMode": 1`). With `"EnforcementMode": 2` and a router configured, the app blocks devices automatically. MAC addresses can be forged, so an attacker could try to make the app block an innocent device. For that reason:
+
+- Findings that one forged packet can cause (ARP, DHCP, Evil Twin) are only recommendations.
+- At most `MaxBlocksPerHour` (5) blocks are made per hour.
+- A block ends after `BlockDurationMinutes` (60; 0 = never). The app must be running to lift it.
+- You can undo a block on the dashboard. The app does not repeat it for 24 hours.
+
+List devices that must never be blocked in `"ProtectedMacs"`. Use an `https://` router address and set `RouterCertSha256` if the certificate is self-signed. For OPNsense, create the alias `wifi_blacklist` first.
 
 ### Monitor mode
 
@@ -230,7 +253,9 @@ tracker.internal   1    Internal tracking
 
 ## Web Dashboard
 
-Open in browser: **http://localhost:8765**
+The app opens the dashboard in your browser at startup and signs the browser in. After that **http://localhost:8765** also works as a bookmark. To sign in another browser, run `WiFi_AnaLyz.exe --open-dashboard` in the program folder with that browser as the default.
+
+The dashboard answers only on this computer. All addresses, `/metrics` included, need the sign-in token. For Prometheus, set your own `DashboardToken` and send it as a Bearer token (`authorization: credentials:`).
 
 - Real-time SSE updates (~4 s)
 - Top Services pie chart (DPI)

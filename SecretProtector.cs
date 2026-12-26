@@ -126,10 +126,56 @@ namespace WifiAnalyzerPro
             output.Write(json, pos, json.Length - pos);
 
             // Väliaikaistiedosto: keskeytynyt kirjoitus ei riko asetuksia
-            string tmp = path + ".tmp";
-            File.WriteAllBytes(tmp, output.ToArray());
-            File.Move(tmp, path, overwrite: true);
+            Replace(path, output.ToArray());
             return edits.Select(e => e.Name).ToList();
+        }
+
+        /// <summary>
+        /// Asettaa yhden ylätason merkkijonoarvon paikallaan, salattuna. Muu tiedosto säilyy ennallaan.
+        /// </summary>
+        public static void SetInFile(string path, string name, string plain, SecretScope scope)
+        {
+            byte[] raw  = File.ReadAllBytes(path);
+            int    bom  = raw.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? 3 : 0;
+            byte[] json = raw.AsSpan(bom).ToArray();
+            string value = JsonSerializer.Serialize(Protect(plain, scope),
+                new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+
+            var reader = new Utf8JsonReader(json, new JsonReaderOptions
+            {
+                AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip
+            });
+            int start = -1, end = -1, insertAt = -1;
+            while (reader.Read())
+            {
+                if (insertAt < 0 && reader.TokenType == JsonTokenType.StartObject) insertAt = (int)reader.BytesConsumed;
+                if (reader.CurrentDepth != 1 || reader.TokenType != JsonTokenType.PropertyName ||
+                    !string.Equals(reader.GetString(), name, StringComparison.OrdinalIgnoreCase)) continue;
+                reader.Read();
+                start = (int)reader.TokenStartIndex;   // viimeinen samanniminen arvo on voimassa
+                reader.Skip();
+                end = (int)reader.BytesConsumed;
+            }
+            if (insertAt < 0) throw new JsonException("Tiedostossa ei ole JSON-objektia.");
+            if (start < 0)
+            {
+                start = end = insertAt;
+                value = $"\n  {JsonSerializer.Serialize(name)}: {value},";
+            }
+
+            using var output = new MemoryStream();
+            output.Write(raw, 0, bom + start);
+            output.Write(Encoding.UTF8.GetBytes(value));
+            output.Write(json, end, json.Length - end);
+            Replace(path, output.ToArray());
+        }
+
+        private static void Replace(string path, byte[] content)
+        {
+            string tmp = path + ".tmp";
+            File.WriteAllBytes(tmp, content);
+            PrivateFile.Restrict(tmp, path);
+            File.Move(tmp, path, overwrite: true);
         }
     }
 

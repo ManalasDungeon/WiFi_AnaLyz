@@ -327,7 +327,7 @@ namespace WifiAnalyzerPro
                     int conf = details?.Confidence ?? 1;
                     _alertDispatcher?.SendAsync("EvilTwin", b, m, conf);
                     if (conf >= 2) _triggerPcap(b, "EvilTwin");
-                    if (conf >= 2) _enforcer.TryBlock(b, $"Evil Twin: {m.Substring(0, Math.Min(60, m.Length))}");
+                    if (conf >= 2) _enforcer.TryBlock(b, $"Evil Twin: {m.Substring(0, Math.Min(60, m.Length))}", spoofable: true);
                 }
             }
 
