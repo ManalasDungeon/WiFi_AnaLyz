@@ -113,6 +113,7 @@
   <data name="example_mail" xml:space="preserve"><value>admin@esimerkki.fi</value></data>
   <data name="field" xml:space="preserve"><value>Kenttä</value></data>
   <data name="filter_ssid" xml:space="preserve"><value>Suodata SSID...</value></data>
+  <data name="hidden_ssid" xml:space="preserve"><value>(piilotettu)</value></data>
   <data name="hint_force" xml:space="preserve"><value>Force scan (S)</value></data>
   <data name="hint_location" xml:space="preserve"><value>Vihje: sijaintilupa voi puuttua Windowsin asetuksista (Win11 24H2+).</value></data>
   <data name="history" xml:space="preserve"><value>Historia</value></data>

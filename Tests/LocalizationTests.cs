@@ -62,7 +62,8 @@ namespace WifiAnalyzerPro.Tests
             // Avain, jota ei ole, tulostuisi sivulle sellaisenaan
             var keys = Texts("fi").Keys.ToHashSet();
             string source = System.IO.File.ReadAllText(SourcePath);
-            source = source[source.IndexOf("string BuildHtml(")..source.IndexOf("void WriteRecommendationIfNeeded(")];
+            source = source[source.IndexOf("string BuildHtml(")..source.IndexOf("void WriteRecommendationIfNeeded(")]
+                + System.IO.File.ReadAllText(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(SourcePath), "Dashboard", "dashboard.js"));
             var used = Regex.Matches(source, @"\{\{(?:\{\{)?(\w+)\}\}").Select(m => m.Groups[1].Value);
             Assert.Equal("", string.Join(", ", used.Where(k => !keys.Contains(k)).Distinct()));
         }

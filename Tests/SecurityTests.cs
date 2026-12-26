@@ -386,6 +386,37 @@ namespace WifiAnalyzerPro.Tests
         }
     }
 
+    public class BeaconingTests
+    {
+        private static int Alerts(IEnumerable<double> seconds)
+        {
+            var d = new BeaconingDetector();
+            int alerts = 0;
+            d.BeaconingDetected += _ => alerts++;
+            var start = new DateTime(2026, 1, 1, 12, 0, 0);
+            foreach (double s in seconds) d.RecordQuery("02:00:00:00:00:01", "palvelu.example", start.AddSeconds(s));
+            return alerts;
+        }
+
+        [Fact]
+        public void PageLoad_IsNotBeaconing() => Assert.Equal(0, Alerts(Enumerable.Range(0, 40).Select(i => i * 0.05)));
+
+        [Fact]
+        public void ContinuousTraffic_IsNotBeaconing() => Assert.Equal(0, Alerts(Enumerable.Range(0, 600).Select(i => i * 2.0)));
+
+        [Theory]
+        [InlineData(15)]
+        [InlineData(60)]
+        [InlineData(120)]
+        public void RegularContact_IsReported(int interval)
+            => Assert.Equal(1, Alerts(Enumerable.Range(0, 9).Select(i => i * (double)interval)));
+
+        /// <summary>DNS-haku ja heti perään TLS-yhteys ovat yksi yhteydenotto.</summary>
+        [Fact]
+        public void RegularContact_WithSeveralLookups_IsReported()
+            => Assert.Equal(1, Alerts(Enumerable.Range(0, 9).SelectMany(i => new[] { i * 60.0, i * 60 + 0.1, i * 60 + 0.4 })));
+    }
+
     public class DeviceLimitTests : IDisposable
     {
         private readonly string _dir = Directory.CreateTempSubdirectory("wifidev_").FullName;
