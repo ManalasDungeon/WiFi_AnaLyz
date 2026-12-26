@@ -73,11 +73,11 @@ namespace WifiAnalyzerPro
         // ── Tila ──────────────────────────────────────────────────
 
         public SensorMode Mode      => SensorMode.Host;
-        public string     Name      => "Host-sensori";
-        public string     Status    => _status;
+        public string     Name      => L.T("sensor_host");
+        public string     Status    => _status();
         public bool       IsRunning => _running;
 
-        private volatile string _status = "Pysäytetty";
+        private volatile Func<string> _status = () => L.T("stopped");
         private volatile bool   _running;
         private bool            _disposed;
 
@@ -150,7 +150,7 @@ namespace WifiAnalyzerPro
             _dnsTask = null;
             _pktmonTask = null;
 
-            _status = "Pysäytetty";
+            _status = () => L.T("stopped");
             AppLogger.Log("[HostSensor] Pysäytetty");
         }
 
@@ -158,16 +158,14 @@ namespace WifiAnalyzerPro
         {
             if (!_running)
             {
-                _status = "Pysäytetty";
+                _status = () => L.T("stopped");
                 return;
             }
 
-            string dns = _dnsEventLogActive
-                ? (_processContextAvailable ? "DNS+PID" : "DNS-loki")
-                : _dnsFallbackActive ? "DNS-cache" : "DNS käynnistyy";
-
-            string packet = _pktmonActive ? "Pktmon" : "ei Pktmonia";
-            _status = $"Käynnissä: {dns}, {packet}";
+            _status = () => L.F("host_running",
+                _dnsEventLogActive ? (_processContextAvailable ? "DNS+PID" : L.T("host_dns_log"))
+                                   : _dnsFallbackActive ? "DNS-cache" : L.T("host_dns_starting"),
+                _pktmonActive ? "Pktmon" : L.T("host_no_pktmon"));
         }
 
         // ── DNS Client Operational -tapahtumaloki ─────────────────
@@ -260,7 +258,7 @@ namespace WifiAnalyzerPro
                 domain,
                 pid,
                 string.IsNullOrWhiteSpace(processName)
-                    ? (pid > 0 ? $"pid:{pid}" : "tuntematon")
+                    ? (pid > 0 ? $"pid:{pid}" : L.T("process_unknown"))
                     : processName);
         }
 

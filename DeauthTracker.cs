@@ -89,9 +89,9 @@ namespace WifiAnalyzerPro
         /// Palauttaa listan hälytyksistä jotka on käsiteltävä.
         /// Nollaa palautettujen kohteiden laskurit.
         /// </summary>
-        public List<(string Bssid, string Message, bool IsBroadcast)> DrainAlerts()
+        public List<(string Bssid, string Message, bool IsBroadcast, int Confidence)> DrainAlerts()
         {
-            var result = new List<(string, string, bool)>();
+            var result = new List<(string, string, bool, int)>();
             var cutoff = DateTime.Now.AddSeconds(-WindowSeconds);
 
             lock (_lock)
@@ -126,11 +126,8 @@ namespace WifiAnalyzerPro
                         : "";
 
                     string msg = bcastStorm
-                        ? $"BROADCAST Deauth-myrsky: {bcast} broadcast-kehystä {WindowSeconds} s " +
-                          $"— kaikki asiakkaat irrotettiin!{reasonInfo}"
-                        : $"Deauth-myrsky: {total} kehystä {WindowSeconds} s " +
-                          $"(Deauth {deauths}, Disassoc {disassocs}){reasonInfo} " +
-                          $"— mahdollinen WPA-kaapatuyritys";
+                        ? L.F("msg_deauth_bcast", bcast, WindowSeconds, reasonInfo)
+                        : L.F("msg_deauth", total, WindowSeconds, deauths, disassocs, reasonInfo);
 
                     // ── PMF-ristikäyttö ───────────────────────────────────
                     // Jos BSSID tukee PMF mutta deauth on salaamaton → VARMENNETTU HYÖKKÄYS.
@@ -139,11 +136,13 @@ namespace WifiAnalyzerPro
                     bool hasUnprotected = frames.Any(f => !f.IsFrameProtected);
 
                     string pmfTag = "";
+                    int confidence = 1;
                     if (hasPmf && hasUnprotected)
                     {
+                        confidence = pmf.Required ? 3 : 2;
                         pmfTag = pmf.Required
-                            ? " *** VARMENNETTU HYÖKKÄYS: MFPR=1 mutta kehykset salaamattomia! ***"
-                            : " *** TODENNÄKÖINEN HYÖKKÄYS: MFPC=1 mutta kehykset salaamattomia! ***";
+                            ? L.T("deauth_confirmed")
+                            : L.T("deauth_likely");
                     }
 
                     // ── Reason Code -hyökkäystunnistus ───────────────────────
@@ -157,16 +156,16 @@ namespace WifiAnalyzerPro
                         ushort singleCode = reasonGroups[0].Key;
                         string toolHint = singleCode switch
                         {
-                            1  => "aireplay-ng/mdk oletusarvo",
-                            7  => "aireplay-ng -0 / wifijammer tyypillinen",
-                            4  => "mdk3/mdk4 tyypillinen",
+                            1  => L.T("tool_default"),
+                            7  => L.T("tool_aireplay"),
+                            4  => L.T("tool_mdk"),
                             _  => null
                         };
                         if (toolHint != null)
                             reasonTag = $" [Reason {singleCode} = {toolHint}]";
                     }
 
-                    result.Add((kv.Key, msg + pmfTag + reasonTag, bcastStorm || (hasPmf && hasUnprotected)));
+                    result.Add((kv.Key, msg + pmfTag + reasonTag, bcastStorm || (hasPmf && hasUnprotected), confidence));
 
                     // Nollaa jotta sama myrsky ei hälytä joka kierroksella
                     q.Clear();

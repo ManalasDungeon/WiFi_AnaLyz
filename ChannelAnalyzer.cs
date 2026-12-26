@@ -132,7 +132,7 @@ namespace WifiAnalyzerPro
             }).First();
             chCounts.TryGetValue(best, out int load);
             string wide = wideChannels.Contains(best) ? " 40MHz" : "";
-            return load == 0 ? $"{best}{wide} (vapaa)" : $"{best}{wide} ({load} verkko/ja)";
+            return load == 0 ? L.F("channel_free", best + wide) : L.F("channel_used", best + wide, load);
         }
 
         // ── Tuntikohtainen häiriöseuranta ─────────────────────────

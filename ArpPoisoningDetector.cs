@@ -126,9 +126,7 @@ namespace WifiAnalyzerPro
                         {
                             AttackerMac = senderMac,
                             VictimIp    = senderIp,
-                            Detail      = $"GratuitousARP-tulva: {senderMac} " +
-                                          $"lähetti {q.Count} grARP:ia 30 s aikana — " +
-                                          "todennäköinen arpspoof/ettercap"
+                            Detail      = L.F("msg_arp_flood", senderMac, q.Count)
                         };
                         AppLogger.Log($"[ARP] Tulva: {alert.Detail}");
                         ArpPoisoningDetected?.Invoke(alert);
@@ -189,9 +187,8 @@ namespace WifiAnalyzerPro
                 SpoofedMac        = mac,
                 IsGatewaySpoofing = isGw,
                 Detail = isGw
-                    ? $"GATEWAY SPOOFING: {ip} oikea MAC {knownMac} → nyt {mac} — MitM mahdollinen! " +
-                      "(Jos vaihdoit reitittimen, käynnistä ohjelma uudelleen.)"
-                    : $"ARP-ristiriita: {knownMac} ja {mac} väittävät molemmat osoitetta {ip}"
+                    ? L.F("msg_arp_gateway", ip, knownMac, mac)
+                    : L.F("msg_arp_conflict", knownMac, mac, ip)
             };
             AppLogger.Log($"[ARP] {(isGw ? "KRIITTINEN " : "")}{alert.Detail}");
             ArpPoisoningDetected?.Invoke(alert);

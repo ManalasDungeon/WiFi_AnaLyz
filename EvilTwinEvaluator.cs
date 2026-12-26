@@ -30,7 +30,7 @@ namespace WifiAnalyzerPro
             {
                 // WPA3 → WPA2 voi johtua reitittimen yhteistilasta, joten se on vain heikko merkki.
                 bool weak = security is "Open" or "WEP" or "WPA";
-                parts.Add($"{(weak ? "heikompi salaus" : "eri salaus")} ({stronger.Security} → {security})");
+                parts.Add(L.F(weak ? "reason_weaker" : "reason_different", stronger.Security, security));
                 confidence = weak ? 2 : 1;
             }
 
@@ -41,7 +41,7 @@ namespace WifiAnalyzerPro
             bool randomized = ignoreRandomizedMac && AlertManager.IsMacRandomized(bssid);
             if (!sameVendor && !randomized && oui.Length == 6)
             {
-                parts.Add($"eri valmistaja ({oui} vs {VendorPrefix(known[0].Bssid)})");
+                parts.Add(L.F("reason_vendor", oui, VendorPrefix(known[0].Bssid)));
                 confidence = Math.Max(confidence, 1);
             }
 

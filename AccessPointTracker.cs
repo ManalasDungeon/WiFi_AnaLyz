@@ -214,7 +214,7 @@ namespace WifiAnalyzerPro
 
             IEnumerable<BssNetworkPack> all;
             try   { all = NativeWifi.EnumerateBssNetworks().ToList(); } // haku on laiska: ilman ToListiä virhe ohittaisi catchin
-            catch (UnauthorizedAccessException) { _scan.SetHint("Vihje: Location-permission voi puuttua."); all = Enumerable.Empty<BssNetworkPack>(); }
+            catch (UnauthorizedAccessException) { _scan.SetHint("hint_location"); all = Enumerable.Empty<BssNetworkPack>(); }
             catch (Exception ex) { AppLogger.Log($"[Update] BSS: {ex.Message}"); all = Enumerable.Empty<BssNetworkPack>(); }
 
             var dedup = new Dictionary<string, BssNetworkPack>(StringComparer.OrdinalIgnoreCase);
@@ -225,7 +225,7 @@ namespace WifiAnalyzerPro
             }
 
             bool anyChange = false;
-            var  pending   = new List<(string type, string bssid, string msg)>();
+            var  pending   = new List<PendingAlert>();
 
             lock (_lock)
             {
@@ -266,13 +266,14 @@ namespace WifiAnalyzerPro
                         _ssidToBssids[newSsid].Add(bssid);
                         if (isNewAp && now > _learningUntil) _evilTwinPending[bssid] = now;
                         if (_cfg.AlertOnNewAp && isNewAp)
-                            pending.Add(("NewAP", bssid, $"Uusi AP: '{newSsid}' RSSI {newRssi} dBm CH{newCh}"));
+                            pending.Add(new("NewAP", bssid, L.F("msg_new_ap", newSsid, newRssi, newCh)));
                     }
                     else if (!string.Equals(knownSsid, newSsid, StringComparison.Ordinal))
                     {
                         // Piilotettu verkko näkyy vuoroin tyhjänä ja nimellä — se ei ole nimenvaihto.
                         if (knownSsid.Length > 0 && newSsid.Length > 0)
-                            pending.Add(("EvilTwin", bssid, $"SSID muuttui! '{knownSsid}' → '{newSsid}'"));
+                            pending.Add(new("EvilTwin", bssid, L.F("msg_ssid_changed", knownSsid, newSsid),
+                                new AlertDetails(1, newSsid, L.T("reason_ssid_changed"))));
                         if (newSsid.Length > 0)
                         {
                             if (_ssidToBssids.TryGetValue(knownSsid, out var oldGroup)) oldGroup.Remove(bssid);
@@ -292,8 +293,8 @@ namespace WifiAnalyzerPro
                     if (isOwnAp && !wasWeak && newRssi <= _cfg.RssiAlertThreshold)
                     {
                         _alerts.SetWeakSignal(bssid, true);
-                        pending.Add(("WeakSignal", bssid,
-                            $"Signaali heikko: '{newSsid}' {newRssi} dBm (raja {_cfg.RssiAlertThreshold} dBm)"));
+                        pending.Add(new("WeakSignal", bssid,
+                            L.F("msg_weak_signal", newSsid, newRssi, _cfg.RssiAlertThreshold)));
                     }
                     else if (wasWeak && newRssi >= _cfg.RssiAlertClearThreshold)
                         _alerts.SetWeakSignal(bssid, false);
@@ -318,12 +319,12 @@ namespace WifiAnalyzerPro
                 }
             }
 
-            foreach (var (t, b, m) in pending)
+            foreach (var (t, b, m, details) in pending)
             {
-                _alerts.Add(t, b, m);
+                _alerts.Add(t, b, m, details: details);
                 if (t == "EvilTwin")
                 {
-                    int conf = m.Contains("VARMENNETTU") ? 3 : m.Contains("heikompi") ? 2 : 1;
+                    int conf = details?.Confidence ?? 1;
                     _alertDispatcher?.SendAsync("EvilTwin", b, m, conf);
                     if (conf >= 2) _triggerPcap(b, "EvilTwin");
                     if (conf >= 2) _enforcer.TryBlock(b, $"Evil Twin: {m.Substring(0, Math.Min(60, m.Length))}");
@@ -373,8 +374,9 @@ namespace WifiAnalyzerPro
                     ssidSecurity[ssid] = ""; // ei voi päätellä, kumpi kuuluu millekin BSSID:lle
                     if (sec is "Open" or "WEP" || other is "Open" or "WEP")
                     {
-                        string msg = $"Epäilyttävä '{ssid}': verkko näkyy sekä suojattuna että suojaamattomana ({other} / {sec})";
-                        _alerts.Add("EvilTwin", ssid, msg);
+                        string why = L.F("reason_mixed_security", other, sec);
+                        string msg = L.F("msg_suspicious_ap", ssid, why);
+                        _alerts.Add("EvilTwin", ssid, msg, details: new AlertDetails(1, ssid, why));
                         _alertDispatcher?.SendAsync("EvilTwin", ssid, msg, 2);
                     }
                 }
@@ -432,7 +434,7 @@ namespace WifiAnalyzerPro
                 string vendor = _oui.LookupAccessPoint(bssid);
                 bool isNew = _db.UpsertDevice(bssid, vendor, "", ssid);
                 if (isNew)
-                    _db.AddIncident("NewAP", bssid, $"Uusi AP: '{ssid}' {bssid} ({vendor}) CH{channel}", 1);
+                    _db.AddIncident("NewAP", bssid, L.F("msg_new_ap_db", ssid, bssid, vendor, channel), 1);
                 return isNew;
             }
             catch (Exception ex) { AppLogger.Log($"[DB] {ex.Message}"); return firstThisSession; }
@@ -442,8 +444,10 @@ namespace WifiAnalyzerPro
         /// Vertaa uutta tukiasemaa saman nimen tunnettuihin. Aiempi vertailu ei koskaan
         /// käynnistynyt, koska uusi BSSID lisättiin tunnettujen joukkoon ennen sitä.
         /// </summary>
+        private sealed record PendingAlert(string Type, string Bssid, string Message, AlertDetails Details = null);
+
         private void CheckEvilTwin(string bssid, string ssid, DateTime now,
-            List<(string type, string bssid, string msg)> pending)
+            List<PendingAlert> pending)
         {
             if (!_evilTwinPending.TryGetValue(bssid, out var since)) return;
             if (string.IsNullOrEmpty(ssid)) return;
@@ -457,8 +461,9 @@ namespace WifiAnalyzerPro
                 .Where(b => !_evilTwinPending.ContainsKey(b))
                 .Select(b => new EvilTwinEvaluator.KnownAp(b,
                     _securityByBssid.TryGetValue(b, out var x) ? x : ""));
-            string why = EvilTwinEvaluator.Evaluate(bssid, sec, siblings, _cfg.MacRandomizationFilter, out _);
-            if (why != null) pending.Add(("EvilTwin", bssid, $"Epäilyttävä '{ssid}': {why}"));
+            string why = EvilTwinEvaluator.Evaluate(bssid, sec, siblings, _cfg.MacRandomizationFilter, out int confidence);
+            if (why != null) pending.Add(new("EvilTwin", bssid, L.F("msg_suspicious_ap", ssid, why),
+                new AlertDetails(confidence, ssid, why)));
         }
 
         /// <summary>
@@ -480,7 +485,7 @@ namespace WifiAnalyzerPro
                     return bssid;
                 }
             }
-            catch (UnauthorizedAccessException) { _scan.SetHint("Vihje: Location-permission voi puuttua (Win11 24H2+)."); }
+            catch (UnauthorizedAccessException) { _scan.SetHint("hint_location"); }
             catch (Exception ex) { AppLogger.Log($"[Update] Yhteys: {ex.Message}"); }
             return null;
         }
@@ -606,8 +611,8 @@ namespace WifiAnalyzerPro
                 int best = bestAp.Rssi;
                 foreach (var ap in grp)
                 {
-                    if (ap.IsConnected && ap.Rssi < best - 5) ap.MeshNote = $"⬆ Parempi AP ({best} dBm)";
-                    else if (!ap.IsConnected && ap == bestAp) ap.MeshNote = "★ Paras AP tässä verkossa";
+                    if (ap.IsConnected && ap.Rssi < best - 5) ap.MeshNote = L.F("ap_better", best);
+                    else if (!ap.IsConnected && ap == bestAp) ap.MeshNote = L.T("ap_best");
                 }
 
                 // Band steering -tunnistus: sama SSID sekä 2.4 GHz:llä että 5/6 GHz:llä

@@ -96,7 +96,7 @@ namespace WifiAnalyzerPro
         {
             var ap = snap.FirstOrDefault(a => a.IsConnected);
             if (ap != null && ap.Rssi < -72 && !string.IsNullOrEmpty(ap.MeshNote))
-                _alerts.Add("RoamSuggestion", ap.Bssid, $"Harkitse liittymistä: {ap.MeshNote}");
+                _alerts.Add("RoamSuggestion", ap.Bssid, L.F("msg_roam_suggestion", ap.MeshNote));
         }
 
         private void CheckChannelRecommendation(List<AnalyzedAccessPoint> snap)
@@ -127,15 +127,14 @@ namespace WifiAnalyzerPro
             if (bestCh == connAp.Channel) return;
 
             _lastChannelRecommendationAt = DateTime.Now;
-            string msg = $"Kanavasuositus: vaihda kanavalta {connAp.Channel} kanavalle {bestCh} " +
-                         $"— häiriö {connAp.InterferencePenalty:F1} → arv. {bestCount * _cfg.CoChannelPenaltyWeight:F1} " +
-                         $"('{connAp.Ssid}', {connAp.Band})";
+            string msg = L.F("msg_channel", connAp.Channel, bestCh, connAp.InterferencePenalty,
+                bestCount * _cfg.CoChannelPenaltyWeight, connAp.Ssid, connAp.Band);
 
             AppLogger.Log($"[Channel] {msg}");
             _alerts.Add("ChannelRecommendation", connAp.Bssid, msg);
 
             if (_cfg.ChannelRecommendationWebhook)
-                _alertDispatcher?.SendAsync("Kanavasuositus", connAp.Ssid, msg, 1);
+                _alertDispatcher?.SendAsync(L.T("type_ChannelRecommendation"), connAp.Ssid, msg, 1);
         }
 
         private void CheckScheduledCompliance(List<AnalyzedAccessPoint> snap)
@@ -154,10 +153,10 @@ namespace WifiAnalyzerPro
                 {
                     var report = ComplianceChecker.Check(snap, _alerts.GetAll(), _detection.Eapol.GetSummary());
                     string path = _exporter.ExportComplianceReport(report, _cfg.SaveDirectory ?? ".");
-                    string summary = $"Automaattinen compliance-raportti: {report.OverallGrade} ({report.Score}/100) — {path}";
+                    string summary = L.F("compliance_summary", report.OverallGrade, report.Score, path);
                     AppLogger.Log($"[Compliance] {summary}");
-                    _alertDispatcher?.SendAsync("Compliance-raportti",
-                        $"Arvosana {report.OverallGrade}", summary, 1);
+                    _alertDispatcher?.SendAsync(L.T("compliance_title"),
+                        L.F("compliance_grade", report.OverallGrade), summary, 1);
                 }
                 catch (Exception ex) { AppLogger.Log($"[Compliance] Automaattinen: {ex.Message}"); }
             });

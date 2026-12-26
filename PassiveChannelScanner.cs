@@ -17,12 +17,12 @@ namespace WifiAnalyzerPro
 
     public class PassiveChannelScanner : IDisposable
     {
-        private volatile string _status = "Odottaa paketteja...";
+        private volatile Func<string> _status = () => L.T("scanner_waiting");
 
         private readonly ConcurrentDictionary<string, PassiveBeaconInfo> _beacons =
             new(StringComparer.OrdinalIgnoreCase);
 
-        public string Status => CaptureActive ? _status : $"Kaappaus {InactiveReason}";
+        public string Status => CaptureActive ? _status() : L.F("capture_line", InactiveReason());
         public event Action<PassiveBeaconInfo> BeaconReceived;
 
         /// <summary>Deauth/Disassoc-kehys havaittu — DeauthTracker kutsuu Record().</summary>
@@ -78,7 +78,7 @@ namespace WifiAnalyzerPro
 
         /// <summary>false, jos kaappauslaitetta ei saatu auki. Silloin kattavuutta ei väitetä olevan.</summary>
         public bool CaptureActive { get; set; } = true;
-        public string InactiveReason { get; set; } = "ei käytössä (onko Npcap asennettu?)";
+        public Func<string> InactiveReason { get; set; } = () => L.T("capture_unavailable_short");
 
         /// <summary>Seuraa moottorin kaappausta, myös silloin kun se katkeaa tai vaihtaa sovitinta.</summary>
         public void Follow(WifiAnalyzerEngine engine)
@@ -86,7 +86,7 @@ namespace WifiAnalyzerPro
             void Update()
             {
                 LinkType       = engine.CaptureLinkType;
-                InactiveReason = engine.CaptureStatus;
+                InactiveReason = () => engine.CaptureStatus;
                 CaptureActive  = engine.IsCapturing;
             }
             engine.CaptureStateChanged += Update;
@@ -146,7 +146,7 @@ namespace WifiAnalyzerPro
             try
             {
                 if (Interlocked.Increment(ref _ethernetFrames) % 500 == 1)
-                    _status = $"Oma liikenne: {_ethernetFrames} kehystä (802.11-valvonta vaatii monitor-tilan)";
+                    _status = () => L.F("scanner_own", _ethernetFrames);
 
                 string srcMac = FormatMac(data, 6);
                 int etherType = (data[12] << 8) | data[13];
@@ -186,7 +186,7 @@ namespace WifiAnalyzerPro
                         _openNetworkBssids[info.Bssid] = true;
                     else
                         _openNetworkBssids.TryRemove(info.Bssid, out _);
-                    _status = $"Passiivisesti: {_beacons.Count} AP:ta";
+                    _status = () => L.F("scanner_passive", _beacons.Count);
                     BeaconReceived?.Invoke(info);
                     break;
 
@@ -455,9 +455,8 @@ namespace WifiAnalyzerPro
                 ServerIp = serverIp,
                 OfferedGateway = router ?? "?",
                 KnownGatewayIp = _knownGatewayIp,
-                Detail = $"Rogue DHCP: {srcMac} (serverIP={serverIp}" +
-                                 (serverIdOpt != null ? " via Opt54" : " via siaddr") +
-                                 $") tarjoaa GW={router ?? "?"} — tunnettu GW {_knownGatewayIp}"
+                Detail = L.F("msg_rogue_dhcp", srcMac, serverIp,
+                             serverIdOpt != null ? "via Opt54" : "via siaddr", router ?? "?", _knownGatewayIp)
             };
             AppLogger.Log($"[RogueDHCP] {alert.Detail}");
             RogueDhcpDetected?.Invoke(alert);

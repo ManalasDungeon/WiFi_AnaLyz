@@ -1,0 +1,367 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="abuse_key" xml:space="preserve"><value>AbuseIPDB API key</value></data>
+  <data name="actions" xml:space="preserve"><value>Actions</value></data>
+  <data name="active_attack" xml:space="preserve"><value>Active attack</value></data>
+  <data name="activity_sub" xml:space="preserve"><value>(DPI observations in 5 s steps)</value></data>
+  <data name="activity_title" xml:space="preserve"><value>Network activity — 60 s timeline</value></data>
+  <data name="alert_cooldown" xml:space="preserve"><value>Alert cooldown (s)</value></data>
+  <data name="alert_history" xml:space="preserve"><value>Alert history</value></data>
+  <data name="alert_threshold" xml:space="preserve"><value>RSSI alert threshold (dBm)</value></data>
+  <data name="alerts" xml:space="preserve"><value>Alerts</value></data>
+  <data name="all" xml:space="preserve"><value>All</value></data>
+  <data name="also_resolved" xml:space="preserve"><value>Include acknowledged</value></data>
+  <data name="anomaly_arp" xml:space="preserve"><value>{0} different targets/min (threshold {1})</value></data>
+  <data name="anomaly_dns" xml:space="preserve"><value>{0}/{1} DNS queries to unknown domains ({2:F0} %, threshold {3:F0} %)</value></data>
+  <data name="anomaly_exfil" xml:space="preserve"><value>{0} MB transferred at {1:00}:xx</value></data>
+  <data name="anomaly_more" xml:space="preserve"><value> [+{0} other signals]</value></data>
+  <data name="anomaly_night" xml:space="preserve"><value>Active at {0:00}:xx — never before at this hour</value></data>
+  <data name="anomaly_spike" xml:space="preserve"><value>{0} KB (baseline {1:F0} KB × {2:F1})</value></data>
+  <data name="ap_best" xml:space="preserve"><value>★ Best AP in this network</value></data>
+  <data name="ap_better" xml:space="preserve"><value>⬆ Better AP ({0} dBm)</value></data>
+  <data name="api_bad_request" xml:space="preserve"><value>Invalid request</value></data>
+  <data name="api_config_broken" xml:space="preserve"><value>The settings file is broken, fix it first. {0}</value></data>
+  <data name="api_device_missing" xml:space="preserve"><value>Device not found</value></data>
+  <data name="api_empty_request" xml:space="preserve"><value>Empty request</value></data>
+  <data name="api_foreign_origin" xml:space="preserve"><value>Request from another site blocked</value></data>
+  <data name="api_id_missing" xml:space="preserve"><value>id or upTo is missing</value></data>
+  <data name="api_json_failed" xml:space="preserve"><value>Could not parse the JSON</value></data>
+  <data name="api_lan_ip" xml:space="preserve"><value>Enter a local network IPv4 address</value></data>
+  <data name="api_open_with_token" xml:space="preserve"><value>Open the dashboard at /?token=&lt;DashboardToken&gt;</value></data>
+  <data name="api_pcap_off" xml:space="preserve"><value>Recording is off. Turn on Automatic PCAP in settings and restart the program.</value></data>
+  <data name="api_pcap_started" xml:space="preserve"><value>PCAP recording started ({0})</value></data>
+  <data name="api_port_scan_started" xml:space="preserve"><value>Port scan started</value></data>
+  <data name="api_speed_busy" xml:space="preserve"><value>A test is already running</value></data>
+  <data name="attack" xml:space="preserve"><value>Attack</value></data>
+  <data name="attack_title_1" xml:space="preserve"><value>Deauth storm detected</value></data>
+  <data name="attack_title_2" xml:space="preserve"><value>Likely attack</value></data>
+  <data name="attack_title_3" xml:space="preserve"><value>CONFIRMED PMF ATTACK</value></data>
+  <data name="auto_updates" xml:space="preserve"><value>Updates automatically over SSE</value></data>
+  <data name="beaconing_known" xml:space="preserve"><value>, known C2 interval</value></data>
+  <data name="best_24" xml:space="preserve"><value>Best 2.4 GHz</value></data>
+  <data name="blind_spots" xml:space="preserve"><value>Blind spots</value></data>
+  <data name="block_arp" xml:space="preserve"><value>ARP poisoning: gateway spoofing</value></data>
+  <data name="block_correlated" xml:space="preserve"><value>Correlated threat: {0}</value></data>
+  <data name="cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="capture_line" xml:space="preserve"><value>Capture {0}</value></data>
+  <data name="capture_lost_retry" xml:space="preserve"><value>interrupted, retrying: {0}</value></data>
+  <data name="capture_monitor" xml:space="preserve"><value>, monitor mode</value></data>
+  <data name="capture_no_adapter" xml:space="preserve"><value>no suitable network adapter found</value></data>
+  <data name="capture_no_npcap" xml:space="preserve"><value>no Npcap devices found</value></data>
+  <data name="capture_not_started" xml:space="preserve"><value>not started</value></data>
+  <data name="capture_open" xml:space="preserve"><value>{0} (link type {1}{2})</value></data>
+  <data name="capture_removed" xml:space="preserve"><value>the network adapter was removed or turned off</value></data>
+  <data name="capture_silent" xml:space="preserve"><value>no packets arrive although the adapter is working</value></data>
+  <data name="capture_unavailable" xml:space="preserve"><value>unavailable (is Npcap installed?): {0}</value></data>
+  <data name="capture_unavailable_short" xml:space="preserve"><value>unavailable (is Npcap installed?)</value></data>
+  <data name="channel_free" xml:space="preserve"><value>{0} (free)</value></data>
+  <data name="channel_load" xml:space="preserve"><value>Channel load</value></data>
+  <data name="channel_phy" xml:space="preserve"><value>Channel / PHY</value></data>
+  <data name="channel_used" xml:space="preserve"><value>{0} ({1} network(s))</value></data>
+  <data name="col_band" xml:space="preserve"><value>Band</value></data>
+  <data name="col_jitter" xml:space="preserve"><value>Jitter</value></data>
+  <data name="col_score" xml:space="preserve"><value>Score</value></data>
+  <data name="compliance_grade" xml:space="preserve"><value>Grade {0}</value></data>
+  <data name="compliance_summary" xml:space="preserve"><value>Automatic compliance report: {0} ({1}/100) — {2}</value></data>
+  <data name="compliance_title" xml:space="preserve"><value>Compliance report</value></data>
+  <data name="config_empty" xml:space="preserve"><value>the file is empty</value></data>
+  <data name="config_json_error" xml:space="preserve"><value>JSON error on line {0} — check for a missing comma on the previous line</value></data>
+  <data name="confirmed_caps" xml:space="preserve"><value>CONFIRMED</value></data>
+  <data name="connecting" xml:space="preserve"><value>Connecting...</value></data>
+  <data name="critical_caps" xml:space="preserve"><value>CRITICAL</value></data>
+  <data name="dark" xml:space="preserve"><value>Dark</value></data>
+  <data name="days_30" xml:space="preserve"><value>30 days</value></data>
+  <data name="days_7" xml:space="preserve"><value>7 days</value></data>
+  <data name="days_90" xml:space="preserve"><value>90 days</value></data>
+  <data name="deauth_confirmed" xml:space="preserve"><value> *** CONFIRMED ATTACK: MFPR=1 but frames are unprotected! ***</value></data>
+  <data name="deauth_likely" xml:space="preserve"><value> *** LIKELY ATTACK: MFPC=1 but frames are unprotected! ***</value></data>
+  <data name="deauth_monitor" xml:space="preserve"><value>Deauth monitoring</value></data>
+  <data name="description" xml:space="preserve"><value>Description</value></data>
+  <data name="device" xml:space="preserve"><value>Device</value></data>
+  <data name="device_registry" xml:space="preserve"><value>Device registry</value></data>
+  <data name="devices" xml:space="preserve"><value>Devices</value></data>
+  <data name="disconnected" xml:space="preserve"><value>Disconnected</value></data>
+  <data name="dns_and_sni" xml:space="preserve"><value>DNS queries and TLS SNI</value></data>
+  <data name="dns_queries" xml:space="preserve"><value>DNS queries</value></data>
+  <data name="dns_tunnel_tool" xml:space="preserve"><value>, tool: {0}</value></data>
+  <data name="download_mbit" xml:space="preserve"><value>Download Mbit/s</value></data>
+  <data name="eapol_status" xml:space="preserve"><value>EAPOL: {0} devices, {1} frames seen</value></data>
+  <data name="eapol_waiting" xml:space="preserve"><value>EAPOL: waiting for data</value></data>
+  <data name="encrypted_traffic" xml:space="preserve"><value>Encrypted traffic</value></data>
+  <data name="encryption" xml:space="preserve"><value>Encryption</value></data>
+  <data name="error" xml:space="preserve"><value>Error</value></data>
+  <data name="error_detail" xml:space="preserve"><value>Error: {0}</value></data>
+  <data name="evil_twin_findings" xml:space="preserve"><value>Evil Twin findings</value></data>
+  <data name="example_mail" xml:space="preserve"><value>admin@example.com</value></data>
+  <data name="field" xml:space="preserve"><value>Field</value></data>
+  <data name="filter_ssid" xml:space="preserve"><value>Filter SSID...</value></data>
+  <data name="hint_force" xml:space="preserve"><value>Force scan (S)</value></data>
+  <data name="hint_location" xml:space="preserve"><value>Hint: location permission may be missing in Windows settings (Win11 24H2+).</value></data>
+  <data name="history" xml:space="preserve"><value>History</value></data>
+  <data name="history_empty" xml:space="preserve"><value>No alerts in this period</value></data>
+  <data name="history_failed" xml:space="preserve"><value>Could not load history</value></data>
+  <data name="honeypot_trap" xml:space="preserve"><value>Honeypot trap</value></data>
+  <data name="host_dns_log" xml:space="preserve"><value>DNS log</value></data>
+  <data name="host_dns_starting" xml:space="preserve"><value>DNS starting</value></data>
+  <data name="host_no_pktmon" xml:space="preserve"><value>no Pktmon</value></data>
+  <data name="host_running" xml:space="preserve"><value>Running: {0}, {1}</value></data>
+  <data name="hours_24" xml:space="preserve"><value>24 hours</value></data>
+  <data name="hysteresis" xml:space="preserve"><value>Hysteresis reset (dBm)</value></data>
+  <data name="iprep_tooltip" xml:space="preserve"><value>Sends the public IP addresses of this computer's connections to AbuseIPDB and OTX (or VirusTotal); suspicious ones also to RIPEstat and IPinfo</value></data>
+  <data name="lang" xml:space="preserve"><value>en</value></data>
+  <data name="language_failed" xml:space="preserve"><value>Could not change the language</value></data>
+  <data name="latest_200" xml:space="preserve"><value>latest 200</value></data>
+  <data name="light" xml:space="preserve"><value>Light</value></data>
+  <data name="likely" xml:space="preserve"><value>Likely</value></data>
+  <data name="likely_caps" xml:space="preserve"><value>LIKELY</value></data>
+  <data name="locale" xml:space="preserve"><value>en-GB</value></data>
+  <data name="low_risk" xml:space="preserve"><value>Low risk</value></data>
+  <data name="mail_auto" xml:space="preserve"><value>Automatic alert</value></data>
+  <data name="mail_explanation" xml:space="preserve"><value>Details</value></data>
+  <data name="mail_target" xml:space="preserve"><value>Target</value></data>
+  <data name="malicious" xml:space="preserve"><value>Malicious</value></data>
+  <data name="max_folder_mb" xml:space="preserve"><value>Max folder size (MB)</value></data>
+  <data name="msg_arp_conflict" xml:space="preserve"><value>ARP conflict: {0} and {1} both claim {2}</value></data>
+  <data name="msg_arp_flood" xml:space="preserve"><value>Gratuitous ARP flood: {0} sent {1} grARPs in 30 s — likely arpspoof/ettercap</value></data>
+  <data name="msg_arp_gateway" xml:space="preserve"><value>GATEWAY SPOOFING: {0} real MAC {1} → now {2} — possible MitM! (If you replaced the router, restart the program.)</value></data>
+  <data name="msg_beaconing" xml:space="preserve"><value>Regular traffic: {0} every {1:F0} s (CoV={2:F3}, n={3}{4})</value></data>
+  <data name="msg_captive" xml:space="preserve"><value>Captive portal detected: BSSID {0}, all DNS → {1}</value></data>
+  <data name="msg_capture_lost" xml:space="preserve"><value>Packet monitoring is down: {0}. Last packet at {1:HH:mm:ss}. Retrying.</value></data>
+  <data name="msg_capture_restored" xml:space="preserve"><value>Packet monitoring works again. Traffic was not monitored {0:HH:mm:ss}–{1:HH:mm:ss}.</value></data>
+  <data name="msg_channel" xml:space="preserve"><value>Channel recommendation: change from channel {0} to {1} — interference {2:F1} → est. {3:F1} ('{4}', {5})</value></data>
+  <data name="msg_correlated" xml:space="preserve"><value>Correlated threat (score={0}): {1} — device {2}</value></data>
+  <data name="msg_deauth" xml:space="preserve"><value>Deauth storm: {0} frames in {1} s (Deauth {2}, Disassoc {3}){4} — possible WPA capture attempt</value></data>
+  <data name="msg_deauth_bcast" xml:space="preserve"><value>BROADCAST deauth storm: {0} broadcast frames in {1} s — all clients disconnected!{2}</value></data>
+  <data name="msg_dns_tunnel" xml:space="preserve"><value>DNS tunnel: {0} entropy={1:F2} avglen={2:F0} unique={3:P0} ({4} queries{5})</value></data>
+  <data name="msg_honeypot_deauth" xml:space="preserve"><value>Deauth sent to the decoy AP ({0})</value></data>
+  <data name="msg_ja3" xml:space="preserve"><value>JA3 fingerprint matches: {0} (hash={1}) device={2}</value></data>
+  <data name="msg_ja4" xml:space="preserve"><value>JA4 fingerprint matches: {0} (JA4={1}) device={2}</value></data>
+  <data name="msg_new_ap" xml:space="preserve"><value>New AP: '{0}' RSSI {1} dBm CH{2}</value></data>
+  <data name="msg_new_ap_db" xml:space="preserve"><value>New AP: '{0}' {1} ({2}) CH{3}</value></data>
+  <data name="msg_new_device" xml:space="preserve"><value>New device: {0} ({1}) IP={2}</value></data>
+  <data name="msg_new_ports" xml:space="preserve"><value>New ports: {0} ({1})</value></data>
+  <data name="msg_pmkid" xml:space="preserve"><value>PMKID harvesting pattern: {0} started EAPOL handshakes with {1} APs in {2} seconds (threshold {3}). Possibly hcxdumptool/hcxtools.</value></data>
+  <data name="msg_roam_suggestion" xml:space="preserve"><value>Consider joining: {0}</value></data>
+  <data name="msg_rogue_dhcp" xml:space="preserve"><value>Rogue DHCP: {0} (serverIP={1} {2}) offers GW={3} — known GW {4}</value></data>
+  <data name="msg_rogue_dhcp6" xml:space="preserve"><value>Rogue DHCPv6: {0} ({1}) sends DHCPv6 {2} — known GW {3}</value></data>
+  <data name="msg_rogue_dhcp_net" xml:space="preserve"><value>[Network] Rogue DHCP: {0} ({1}) offers GW={2}</value></data>
+  <data name="msg_rogue_ra" xml:space="preserve"><value>Rogue Router Advertisement: {0} ({1}) sends RA — unknown router, possible MitM</value></data>
+  <data name="msg_ssid_changed" xml:space="preserve"><value>SSID changed! '{0}' → '{1}'</value></data>
+  <data name="msg_ssid_rapid" xml:space="preserve"><value>BSSID {0}: SSID changes {1} times/min ('{2}' → '{3}') — likely Evil Twin / probe harvesting</value></data>
+  <data name="msg_suspicious_ap" xml:space="preserve"><value>Suspicious '{0}': {1}</value></data>
+  <data name="msg_weak_signal" xml:space="preserve"><value>Weak signal: '{0}' {1} dBm (threshold {2} dBm)</value></data>
+  <data name="name_device" xml:space="preserve"><value>Name the device</value></data>
+  <data name="needs_monitor" xml:space="preserve"><value>Not monitored: requires monitor mode (EnableMonitorMode)</value></data>
+  <data name="net_capturing" xml:space="preserve"><value>Capturing: {0}</value></data>
+  <data name="net_no_devices" xml:space="preserve"><value>No Npcap devices</value></data>
+  <data name="net_not_found" xml:space="preserve"><value>Ethernet adapter '{0}' not found</value></data>
+  <data name="networks" xml:space="preserve"><value>Networks</value></data>
+  <data name="networks_found" xml:space="preserve"><value>Networks found</value></data>
+  <data name="no_blocks" xml:space="preserve"><value>No blocks — configure Unifi/pfSense/OPNsense</value></data>
+  <data name="no_devices" xml:space="preserve"><value>No devices registered.</value></data>
+  <data name="no_eapol" xml:space="preserve"><value>No EAPOL activity</value></data>
+  <data name="no_files" xml:space="preserve"><value>No files</value></data>
+  <data name="no_findings" xml:space="preserve"><value>No findings</value></data>
+  <data name="no_findings_trap" xml:space="preserve"><value>No findings — trap active</value></data>
+  <data name="no_ssid_changes" xml:space="preserve"><value>No SSID changes seen</value></data>
+  <data name="no_threats" xml:space="preserve"><value>No threats found</value></data>
+  <data name="not_known" xml:space="preserve"><value>Unknown</value></data>
+  <data name="observations" xml:space="preserve"><value>({0} observations)</value></data>
+  <data name="open_networks" xml:space="preserve"><value>Open</value></data>
+  <data name="open_pcap" xml:space="preserve"><value>open the .pcap file</value></data>
+  <data name="other" xml:space="preserve"><value>Other</value></data>
+  <data name="other_lang" xml:space="preserve"><value>fi</value></data>
+  <data name="other_lang_name" xml:space="preserve"><value>Suomi</value></data>
+  <data name="otx_key" xml:space="preserve"><value>OTX API key</value></data>
+  <data name="outcome_cancelled" xml:space="preserve"><value>cancelled</value></data>
+  <data name="outcome_error" xml:space="preserve"><value>error</value></data>
+  <data name="outcome_ok" xml:space="preserve"><value>succeeded</value></data>
+  <data name="outcome_running" xml:space="preserve"><value>running</value></data>
+  <data name="pcap_auto" xml:space="preserve"><value>Automatic PCAP</value></data>
+  <data name="pcap_error" xml:space="preserve"><value>PCAP error</value></data>
+  <data name="pcap_forensics" xml:space="preserve"><value>PCAP forensics</value></data>
+  <data name="pcap_recordings" xml:space="preserve"><value>PCAP recordings</value></data>
+  <data name="period" xml:space="preserve"><value>Period</value></data>
+  <data name="ping_router" xml:space="preserve"><value>Ping to router ms</value></data>
+  <data name="pmkid_pattern" xml:space="preserve"><value>PMKID harvesting pattern — over 3 APs / 60 s</value></data>
+  <data name="ports" xml:space="preserve"><value>Ports</value></data>
+  <data name="process_context" xml:space="preserve"><value>Process context</value></data>
+  <data name="process_unknown" xml:space="preserve"><value>unknown</value></data>
+  <data name="random_mac" xml:space="preserve"><value>Randomized MAC</value></data>
+  <data name="ready" xml:space="preserve"><value>Ready</value></data>
+  <data name="reason_different" xml:space="preserve"><value>different encryption ({0} → {1})</value></data>
+  <data name="reason_mixed_security" xml:space="preserve"><value>network appears both protected and unprotected ({0} / {1})</value></data>
+  <data name="reason_rapid" xml:space="preserve"><value>SSID changes {0} times/min</value></data>
+  <data name="reason_ssid_changed" xml:space="preserve"><value>name changed</value></data>
+  <data name="reason_vendor" xml:space="preserve"><value>different vendor ({0} vs {1})</value></data>
+  <data name="reason_weaker" xml:space="preserve"><value>weaker encryption ({0} → {1})</value></data>
+  <data name="recording" xml:space="preserve"><value>Recording...</value></data>
+  <data name="recording_caps" xml:space="preserve"><value>RECORDING</value></data>
+  <data name="remove_trust" xml:space="preserve"><value>Remove trust</value></data>
+  <data name="rename_failed" xml:space="preserve"><value>Could not save the name</value></data>
+  <data name="rename_prompt" xml:space="preserve"><value>Name for device {0} (leave empty to remove):</value></data>
+  <data name="request_failed" xml:space="preserve"><value>Request failed</value></data>
+  <data name="resolve" xml:space="preserve"><value>Acknowledge</value></data>
+  <data name="resolve_all" xml:space="preserve"><value>Acknowledge all</value></data>
+  <data name="resolve_all_confirm" xml:space="preserve"><value>Acknowledge all open alerts, including those hidden by the filter?</value></data>
+  <data name="resolve_failed" xml:space="preserve"><value>Could not acknowledge</value></data>
+  <data name="retention_days" xml:space="preserve"><value>Retention (days)</value></data>
+  <data name="router_block" xml:space="preserve"><value>Router blocking</value></data>
+  <data name="save" xml:space="preserve"><value>Save</value></data>
+  <data name="saved_with_warnings" xml:space="preserve"><value>Saved with warnings</value></data>
+  <data name="scan" xml:space="preserve"><value>Scan</value></data>
+  <data name="scan_cancelled" xml:space="preserve"><value>Scan: cancelled</value></data>
+  <data name="scan_done" xml:space="preserve"><value>Scan: done</value></data>
+  <data name="scan_error" xml:space="preserve"><value>Scan: error</value></data>
+  <data name="scan_idle" xml:space="preserve"><value>Scan: not started</value></data>
+  <data name="scan_interfaces" xml:space="preserve"><value>{0}/{1} interfaces</value></data>
+  <data name="scan_interval" xml:space="preserve"><value>Scan interval (s)</value></data>
+  <data name="scan_line" xml:space="preserve"><value>{0} | result: {1} ({2}) | at {3}</value></data>
+  <data name="scan_running" xml:space="preserve"><value>Scan: running...</value></data>
+  <data name="scan_running_forced" xml:space="preserve"><value>Scan: running (forced)...</value></data>
+  <data name="scan_verb" xml:space="preserve"><value>Scan</value></data>
+  <data name="scanner_own" xml:space="preserve"><value>Own traffic: {0} frames (802.11 monitoring requires monitor mode)</value></data>
+  <data name="scanner_passive" xml:space="preserve"><value>Passive: {0} APs</value></data>
+  <data name="scanner_waiting" xml:space="preserve"><value>Waiting for packets...</value></data>
+  <data name="scanning" xml:space="preserve"><value>Scanning...</value></data>
+  <data name="security_col" xml:space="preserve"><value>Security</value></data>
+  <data name="security_split" xml:space="preserve"><value>Security breakdown</value></data>
+  <data name="seen" xml:space="preserve"><value>Last seen</value></data>
+  <data name="sensor_coverage" xml:space="preserve"><value>Sensor coverage</value></data>
+  <data name="sensor_host" xml:space="preserve"><value>Host sensor</value></data>
+  <data name="sensor_network" xml:space="preserve"><value>Network sensor</value></data>
+  <data name="sensor_own_wlan" xml:space="preserve"><value>Wi-Fi (own traffic)</value></data>
+  <data name="settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="settings_load_failed" xml:space="preserve"><value>Could not load settings</value></data>
+  <data name="settings_saved" xml:space="preserve"><value>Settings saved and applied</value></data>
+  <data name="sev1" xml:space="preserve"><value>Info</value></data>
+  <data name="sev2" xml:space="preserve"><value>Warning</value></data>
+  <data name="sev3" xml:space="preserve"><value>Serious</value></data>
+  <data name="sev_name_1" xml:space="preserve"><value>Watch</value></data>
+  <data name="sev_name_2" xml:space="preserve"><value>Suspicious</value></data>
+  <data name="sev_name_3" xml:space="preserve"><value>CRITICAL</value></data>
+  <data name="sev_serious_only" xml:space="preserve"><value>Serious only</value></data>
+  <data name="sev_warn_up" xml:space="preserve"><value>Warnings and serious</value></data>
+  <data name="severity" xml:space="preserve"><value>Severity</value></data>
+  <data name="signal" xml:space="preserve"><value>Signal</value></data>
+  <data name="signal_strength" xml:space="preserve"><value>Signal strength (RSSI)</value></data>
+  <data name="smtp_port" xml:space="preserve"><value>SMTP port</value></data>
+  <data name="smtp_recipient" xml:space="preserve"><value>SMTP recipient</value></data>
+  <data name="smtp_server" xml:space="preserve"><value>SMTP server</value></data>
+  <data name="sort_hint" xml:space="preserve"><value>Click a column header to sort</value></data>
+  <data name="speed_confirm" xml:space="preserve"><value>The test takes about 6 seconds and uses hundreds of megabytes of data on a fast connection. Start?</value></data>
+  <data name="speed_empty_file" xml:space="preserve"><value>the server returned an empty file</value></data>
+  <data name="speed_failed" xml:space="preserve"><value>Test failed</value></data>
+  <data name="speed_failed_alert" xml:space="preserve"><value>Speed test failed</value></data>
+  <data name="speed_interrupted" xml:space="preserve"><value>the download was interrupted</value></data>
+  <data name="speed_measure" xml:space="preserve"><value>Test</value></data>
+  <data name="speed_never" xml:space="preserve"><value>Not tested yet</value></data>
+  <data name="speed_no_data" xml:space="preserve"><value>the server sent no data</value></data>
+  <data name="speed_not_started" xml:space="preserve"><value>The test did not start</value></data>
+  <data name="speed_running" xml:space="preserve"><value>Testing…</value></data>
+  <data name="speed_tested" xml:space="preserve"><value>Tested {0}, used {1} MB</value></data>
+  <data name="spot_80211" xml:space="preserve"><value>802.11 management: Beacon/Probe/Deauth not observed</value></data>
+  <data name="spot_dhcp" xml:space="preserve"><value>DHCP: rogue DHCP detection is not working</value></data>
+  <data name="spot_encrypted" xml:space="preserve"><value>Encrypted traffic: WPA2/3-protected content is not visible</value></data>
+  <data name="spot_process" xml:space="preserve"><value>Process context: the program is shown only in threat alerts, not in traffic observations</value></data>
+  <data name="ssid_change_detail" xml:space="preserve"><value>BSSID {0}: {1} changes/min (current SSID: '{2}')</value></data>
+  <data name="ssid_history" xml:space="preserve"><value>SSID change history</value></data>
+  <data name="ssid_history_sub" xml:space="preserve"><value>Evil Twin confirmation: same MAC with several names</value></data>
+  <data name="ssid_name" xml:space="preserve"><value>SSID/Name</value></data>
+  <data name="standby" xml:space="preserve"><value>Standby</value></data>
+  <data name="state" xml:space="preserve"><value>Status</value></data>
+  <data name="static_file" xml:space="preserve"><value>Static file</value></data>
+  <data name="stopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="suspected" xml:space="preserve"><value>Suspected</value></data>
+  <data name="suspected_caps" xml:space="preserve"><value>SUSPECTED</value></data>
+  <data name="suspicious" xml:space="preserve"><value>Suspicious</value></data>
+  <data name="switch_language" xml:space="preserve"><value>Change language</value></data>
+  <data name="this_computer" xml:space="preserve"><value>This computer</value></data>
+  <data name="threat_intel" xml:space="preserve"><value>Threat intelligence</value></data>
+  <data name="ti_active" xml:space="preserve"><value>TI: active — {0} · IP addresses: no</value></data>
+  <data name="ti_active_ip" xml:space="preserve"><value>TI: active — {0} · IP addresses: yes</value></data>
+  <data name="ti_check_ip" xml:space="preserve"><value>Also check IP addresses</value></data>
+  <data name="ti_counts" xml:space="preserve"><value>TI: {0} lookups, {1} threats, {2} API calls</value></data>
+  <data name="ti_enabled" xml:space="preserve"><value>Threat intelligence enabled</value></data>
+  <data name="ti_hops" xml:space="preserve"><value>{0} hops</value></data>
+  <data name="ti_level_low" xml:space="preserve"><value>low risk</value></data>
+  <data name="ti_level_malicious" xml:space="preserve"><value>malicious</value></data>
+  <data name="ti_level_suspicious" xml:space="preserve"><value>suspicious</value></data>
+  <data name="ti_off" xml:space="preserve"><value>TI: off</value></data>
+  <data name="ti_off_config" xml:space="preserve"><value>TI: off (EnableThreatIntel=false)</value></data>
+  <data name="ti_off_no_key" xml:space="preserve"><value>TI: off (set at least one API key)</value></data>
+  <data name="ti_shared" xml:space="preserve"><value>shared address of a large cloud provider</value></data>
+  <data name="ti_tor" xml:space="preserve"><value>Tor network</value></data>
+  <data name="time" xml:space="preserve"><value>Time</value></data>
+  <data name="title_detector" xml:space="preserve"><value>Detector</value></data>
+  <data name="title_ja3" xml:space="preserve"><value>JA3 match</value></data>
+  <data name="title_ja4" xml:space="preserve"><value>JA4 match</value></data>
+  <data name="title_pmkid" xml:space="preserve"><value>PMKID harvesting</value></data>
+  <data name="title_ssid_change" xml:space="preserve"><value>SSID change</value></data>
+  <data name="tool_aireplay" xml:space="preserve"><value>typical of aireplay-ng -0 / wifijammer</value></data>
+  <data name="tool_default" xml:space="preserve"><value>aireplay-ng/mdk default</value></data>
+  <data name="tool_mdk" xml:space="preserve"><value>typical of mdk3/mdk4</value></data>
+  <data name="top10" xml:space="preserve"><value>Top 10 scores</value></data>
+  <data name="top_services" xml:space="preserve"><value>Top services</value></data>
+  <data name="traffic_findings" xml:space="preserve"><value>Traffic observations</value></data>
+  <data name="traffic_sub" xml:space="preserve"><value>(own traffic and open networks)</value></data>
+  <data name="trend" xml:space="preserve"><value>Trend</value></data>
+  <data name="trust" xml:space="preserve"><value>Trust</value></data>
+  <data name="trusted" xml:space="preserve"><value>Trusted</value></data>
+  <data name="type" xml:space="preserve"><value>Type</value></data>
+  <data name="type_Anomaly_ARP_SWEEP" xml:space="preserve"><value>ARP sweep</value></data>
+  <data name="type_Anomaly_DATA_EXFIL" xml:space="preserve"><value>Large transfer at night</value></data>
+  <data name="type_Anomaly_DNS_EXPLOSION" xml:space="preserve"><value>DNS flood</value></data>
+  <data name="type_Anomaly_NIGHT_ACTIVITY" xml:space="preserve"><value>Night activity</value></data>
+  <data name="type_Anomaly_TRAFFIC_SPIKE" xml:space="preserve"><value>Traffic spike</value></data>
+  <data name="type_ArpPoisoning" xml:space="preserve"><value>ARP poisoning</value></data>
+  <data name="type_Beaconing" xml:space="preserve"><value>Beaconing</value></data>
+  <data name="type_CaptivePortal" xml:space="preserve"><value>Captive portal</value></data>
+  <data name="type_CaptureLost" xml:space="preserve"><value>Monitoring down</value></data>
+  <data name="type_CaptureRestored" xml:space="preserve"><value>Monitoring restored</value></data>
+  <data name="type_ChannelRecommendation" xml:space="preserve"><value>Channel recommendation</value></data>
+  <data name="type_CorrelatedThreat" xml:space="preserve"><value>Correlated threat</value></data>
+  <data name="type_DeauthBroadcast" xml:space="preserve"><value>Deauth attack</value></data>
+  <data name="type_DeauthStorm" xml:space="preserve"><value>Deauth storm</value></data>
+  <data name="type_DnsTunnel" xml:space="preserve"><value>DNS tunnel</value></data>
+  <data name="type_EapolAttack" xml:space="preserve"><value>Handshake attack</value></data>
+  <data name="type_EvilTwin" xml:space="preserve"><value>Evil Twin</value></data>
+  <data name="type_JA3Malware" xml:space="preserve"><value>Malware fingerprint</value></data>
+  <data name="type_NewAP" xml:space="preserve"><value>New access point</value></data>
+  <data name="type_NewDevice" xml:space="preserve"><value>New device</value></data>
+  <data name="type_NewPort" xml:space="preserve"><value>New open port</value></data>
+  <data name="type_PortScan" xml:space="preserve"><value>Port scan</value></data>
+  <data name="type_Roaming" xml:space="preserve"><value>Roaming</value></data>
+  <data name="type_RoamSuggestion" xml:space="preserve"><value>Network suggestion</value></data>
+  <data name="type_RogueDhcp" xml:space="preserve"><value>Rogue DHCP server</value></data>
+  <data name="type_RogueDHCPv6" xml:space="preserve"><value>Rogue DHCPv6 server</value></data>
+  <data name="type_RogueRA" xml:space="preserve"><value>Rogue IPv6 router</value></data>
+  <data name="type_ThreatIntelLow" xml:space="preserve"><value>Threat intelligence, low risk</value></data>
+  <data name="type_WeakSignal" xml:space="preserve"><value>Weak signal</value></data>
+  <data name="unchanged_if_empty" xml:space="preserve"><value>(unchanged if empty)</value></data>
+  <data name="unknown" xml:space="preserve"><value>Unknown</value></data>
+  <data name="updated" xml:space="preserve"><value>Updated</value></data>
+  <data name="value" xml:space="preserve"><value>Value</value></data>
+  <data name="vendor" xml:space="preserve"><value>Vendor</value></data>
+  <data name="waiting" xml:space="preserve"><value>Waiting...</value></data>
+  <data name="warn_console_rows" xml:space="preserve"><value>⚠ MaxConsoleRows ({0}) is an unusual value (10–30 recommended).</value></data>
+  <data name="warn_cooldown" xml:space="preserve"><value>⚠ AlertCooldownSeconds ({0}) is negative.</value></data>
+  <data name="warn_history_points" xml:space="preserve"><value>⚠ MaxHistoryPoints ({0}): 60–360 recommended.</value></data>
+  <data name="warn_iprep_needs_key" xml:space="preserve"><value>⚠ Checking IP addresses requires an AbuseIPDB, OTX or VirusTotal key.</value></data>
+  <data name="warn_iprep_needs_ti" xml:space="preserve"><value>⚠ EnableIpReputation has no effect unless EnableThreatIntel is on.</value></data>
+  <data name="warn_json_retention" xml:space="preserve"><value>⚠ JsonRetentionHours ({0}) below 1 — reports are deleted at once.</value></data>
+  <data name="warn_language" xml:space="preserve"><value>⚠ Language '{0}' is not supported, using Finnish (supported: fi, en).</value></data>
+  <data name="warn_rssi_clear" xml:space="preserve"><value>⚠ RssiAlertClearThreshold ({0}) must be greater than RssiAlertThreshold ({1}) for hysteresis to work.</value></data>
+  <data name="warn_rssi_high" xml:space="preserve"><value>⚠ RssiAlertThreshold ({0} dBm) above -50 — alerts almost constantly.</value></data>
+  <data name="warn_save_dir" xml:space="preserve"><value>⚠ SaveDirectory '{0}' does not exist — it will be created.</value></data>
+  <data name="warn_save_interval" xml:space="preserve"><value>⚠ SaveIntervalSeconds ({0}) below 5 s — many disk writes.</value></data>
+  <data name="warn_scan_interval" xml:space="preserve"><value>⚠ MinScanIntervalSeconds ({0}) below 5 s — may overload the Wi-Fi adapter.</value></data>
+  <data name="warn_scan_timeout" xml:space="preserve"><value>⚠ ScanTimeoutSeconds ({0}) below 3 s.</value></data>
+  <data name="warn_speed_url" xml:space="preserve"><value>⚠ SpeedTestUrl '{0}' is not a valid URL.</value></data>
+  <data name="warn_webhook_url" xml:space="preserve"><value>⚠ AlertWebhookUrl is not a valid URL.</value></data>
+  <data name="webhooks" xml:space="preserve"><value>Webhooks</value></data>
+</root>

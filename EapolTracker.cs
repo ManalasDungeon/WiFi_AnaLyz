@@ -41,10 +41,10 @@ namespace WifiAnalyzerPro
             new(StringComparer.OrdinalIgnoreCase);
 
         private readonly ConcurrentQueue<EapolEvent> _events = new();
-        private volatile string _status = "EAPOL: odottaa dataa";
+        private volatile Func<string> _status = () => L.T("eapol_waiting");
         private long _totalFrames;
 
-        public string Status     => _status;
+        public string Status     => _status();
         public long   TotalFrames => Interlocked.Read(ref _totalFrames);
 
         // ── Datan syöttö ──────────────────────────────────────────
@@ -79,8 +79,7 @@ namespace WifiAnalyzerPro
                 int distinctAps = q.Select(e => e.Bssid)
                     .Distinct(StringComparer.OrdinalIgnoreCase).Count();
 
-                _status = $"EAPOL: {_byClient.Count} laitetta, " +
-                          $"{Interlocked.Read(ref _totalFrames)} kehystä nähty";
+                _status = () => L.F("eapol_status", _byClient.Count, Interlocked.Read(ref _totalFrames));
 
                 if (distinctAps <= ApThreshold) return;
 
@@ -97,9 +96,7 @@ namespace WifiAnalyzerPro
                     BssidMac       = bssidMac,
                     IsLikelyAttack = true,
                     HasPmkid       = false, // emme parssi kryptografisia kenttiä
-                    Detail         = $"PMKID-keräilymalli: {clientMac} aloitti EAPOL-kättelyn " +
-                                     $"{distinctAps} eri AP:n kanssa {WindowSeconds} sekunnissa " +
-                                     $"(kynnys {ApThreshold}). Mahdollinen hcxdumptool/hcxtools."
+                    Detail         = L.F("msg_pmkid", clientMac, distinctAps, WindowSeconds, ApThreshold)
                 };
 
                 _events.Enqueue(evt);

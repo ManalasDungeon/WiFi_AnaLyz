@@ -1,0 +1,367 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="abuse_key" xml:space="preserve"><value>AbuseIPDB API-avain</value></data>
+  <data name="actions" xml:space="preserve"><value>Toiminnot</value></data>
+  <data name="active_attack" xml:space="preserve"><value>Aktiivinen hyökkäys</value></data>
+  <data name="activity_sub" xml:space="preserve"><value>(DPI-havainnot 5 s jaksoissa)</value></data>
+  <data name="activity_title" xml:space="preserve"><value>Verkkoaktiivisuus — 60 s aikajana</value></data>
+  <data name="alert_cooldown" xml:space="preserve"><value>Hälytys-cooldown (s)</value></data>
+  <data name="alert_history" xml:space="preserve"><value>Hälytyshistoria</value></data>
+  <data name="alert_threshold" xml:space="preserve"><value>RSSI-hälytysraja (dBm)</value></data>
+  <data name="alerts" xml:space="preserve"><value>Hälytykset</value></data>
+  <data name="all" xml:space="preserve"><value>Kaikki</value></data>
+  <data name="also_resolved" xml:space="preserve"><value>Myös kuitatut</value></data>
+  <data name="anomaly_arp" xml:space="preserve"><value>{0} eri kohdetta/min (kynnys {1})</value></data>
+  <data name="anomaly_dns" xml:space="preserve"><value>{0}/{1} DNS-kyselyä tuntemattomiin ({2:F0} %, kynnys {3:F0} %)</value></data>
+  <data name="anomaly_exfil" xml:space="preserve"><value>{0} Mt siirretty {1:00}:xx</value></data>
+  <data name="anomaly_more" xml:space="preserve"><value> [+{0} muuta signaalia]</value></data>
+  <data name="anomaly_night" xml:space="preserve"><value>Aktiivinen {0:00}:xx — ei koskaan aiemmin tähän aikaan</value></data>
+  <data name="anomaly_spike" xml:space="preserve"><value>{0} Kt (baseline {1:F0} Kt × {2:F1})</value></data>
+  <data name="ap_best" xml:space="preserve"><value>★ Paras AP tässä verkossa</value></data>
+  <data name="ap_better" xml:space="preserve"><value>⬆ Parempi AP ({0} dBm)</value></data>
+  <data name="api_bad_request" xml:space="preserve"><value>Virheellinen pyyntö</value></data>
+  <data name="api_config_broken" xml:space="preserve"><value>Asetustiedosto on viallinen, korjaa se ensin. {0}</value></data>
+  <data name="api_device_missing" xml:space="preserve"><value>Laitetta ei löydy</value></data>
+  <data name="api_empty_request" xml:space="preserve"><value>Tyhjä pyyntö</value></data>
+  <data name="api_foreign_origin" xml:space="preserve"><value>Pyyntö toiselta sivustolta estetty</value></data>
+  <data name="api_id_missing" xml:space="preserve"><value>id tai upTo puuttuu</value></data>
+  <data name="api_json_failed" xml:space="preserve"><value>JSON-parsinta epäonnistui</value></data>
+  <data name="api_lan_ip" xml:space="preserve"><value>Anna lähiverkon IPv4-osoite</value></data>
+  <data name="api_open_with_token" xml:space="preserve"><value>Avaa dashboard osoitteella /?token=&lt;DashboardToken&gt;</value></data>
+  <data name="api_pcap_off" xml:space="preserve"><value>Nauhoitus ei ole käytössä. Ota Automaattinen PCAP käyttöön asetuksissa ja käynnistä ohjelma uudelleen.</value></data>
+  <data name="api_pcap_started" xml:space="preserve"><value>PCAP-nauhoitus käynnistetty ({0})</value></data>
+  <data name="api_port_scan_started" xml:space="preserve"><value>Porttiskannaus käynnistetty</value></data>
+  <data name="api_speed_busy" xml:space="preserve"><value>Mittaus on jo käynnissä</value></data>
+  <data name="attack" xml:space="preserve"><value>Hyökkäys</value></data>
+  <data name="attack_title_1" xml:space="preserve"><value>Deauth-myrsky havaittu</value></data>
+  <data name="attack_title_2" xml:space="preserve"><value>Todennäköinen hyökkäys</value></data>
+  <data name="attack_title_3" xml:space="preserve"><value>VARMENNETTU PMF-HYÖKKÄYS</value></data>
+  <data name="auto_updates" xml:space="preserve"><value>Päivittyy SSE-streamillä automaattisesti</value></data>
+  <data name="beaconing_known" xml:space="preserve"><value>, tunnettu C2-intervalli</value></data>
+  <data name="best_24" xml:space="preserve"><value>Paras 2.4 GHz</value></data>
+  <data name="blind_spots" xml:space="preserve"><value>Katvealueet</value></data>
+  <data name="block_arp" xml:space="preserve"><value>ARP-myrkytys: gateway spoofing</value></data>
+  <data name="block_correlated" xml:space="preserve"><value>Korreloitu uhka: {0}</value></data>
+  <data name="cancel" xml:space="preserve"><value>Peruuta</value></data>
+  <data name="capture_line" xml:space="preserve"><value>Kaappaus {0}</value></data>
+  <data name="capture_lost_retry" xml:space="preserve"><value>katkennut, yritetään uudelleen: {0}</value></data>
+  <data name="capture_monitor" xml:space="preserve"><value>, monitor-tila</value></data>
+  <data name="capture_no_adapter" xml:space="preserve"><value>sopivaa verkkokorttia ei löytynyt</value></data>
+  <data name="capture_no_npcap" xml:space="preserve"><value>Npcap-laitteita ei löytynyt</value></data>
+  <data name="capture_not_started" xml:space="preserve"><value>ei käynnistetty</value></data>
+  <data name="capture_open" xml:space="preserve"><value>{0} (linkkityyppi {1}{2})</value></data>
+  <data name="capture_removed" xml:space="preserve"><value>verkkokortti poistui tai sammui</value></data>
+  <data name="capture_silent" xml:space="preserve"><value>paketteja ei tule, vaikka verkkokortti toimii</value></data>
+  <data name="capture_unavailable" xml:space="preserve"><value>ei käytössä (onko Npcap asennettu?): {0}</value></data>
+  <data name="capture_unavailable_short" xml:space="preserve"><value>ei käytössä (onko Npcap asennettu?)</value></data>
+  <data name="channel_free" xml:space="preserve"><value>{0} (vapaa)</value></data>
+  <data name="channel_load" xml:space="preserve"><value>Kanavakuorma</value></data>
+  <data name="channel_phy" xml:space="preserve"><value>Kanava / PHY</value></data>
+  <data name="channel_used" xml:space="preserve"><value>{0} ({1} verkko/ja)</value></data>
+  <data name="col_band" xml:space="preserve"><value>Taajuus</value></data>
+  <data name="col_jitter" xml:space="preserve"><value>Vaihtelu</value></data>
+  <data name="col_score" xml:space="preserve"><value>Pisteet</value></data>
+  <data name="compliance_grade" xml:space="preserve"><value>Arvosana {0}</value></data>
+  <data name="compliance_summary" xml:space="preserve"><value>Automaattinen compliance-raportti: {0} ({1}/100) — {2}</value></data>
+  <data name="compliance_title" xml:space="preserve"><value>Compliance-raportti</value></data>
+  <data name="config_empty" xml:space="preserve"><value>tiedosto on tyhjä</value></data>
+  <data name="config_json_error" xml:space="preserve"><value>JSON-virhe rivillä {0} — tarkista puuttuva pilkku edelliseltä riviltä</value></data>
+  <data name="confirmed_caps" xml:space="preserve"><value>VARMENNETTU</value></data>
+  <data name="connecting" xml:space="preserve"><value>Yhdistää...</value></data>
+  <data name="critical_caps" xml:space="preserve"><value>KRIITTINEN</value></data>
+  <data name="dark" xml:space="preserve"><value>Tumma</value></data>
+  <data name="days_30" xml:space="preserve"><value>30 päivää</value></data>
+  <data name="days_7" xml:space="preserve"><value>7 päivää</value></data>
+  <data name="days_90" xml:space="preserve"><value>90 päivää</value></data>
+  <data name="deauth_confirmed" xml:space="preserve"><value> *** VARMENNETTU HYÖKKÄYS: MFPR=1 mutta kehykset salaamattomia! ***</value></data>
+  <data name="deauth_likely" xml:space="preserve"><value> *** TODENNÄKÖINEN HYÖKKÄYS: MFPC=1 mutta kehykset salaamattomia! ***</value></data>
+  <data name="deauth_monitor" xml:space="preserve"><value>Deauth-valvonta</value></data>
+  <data name="description" xml:space="preserve"><value>Kuvaus</value></data>
+  <data name="device" xml:space="preserve"><value>Laite</value></data>
+  <data name="device_registry" xml:space="preserve"><value>Laiterekisteri</value></data>
+  <data name="devices" xml:space="preserve"><value>Laitteet</value></data>
+  <data name="disconnected" xml:space="preserve"><value>Katkaistu</value></data>
+  <data name="dns_and_sni" xml:space="preserve"><value>DNS-kyselyt &amp; TLS SNI</value></data>
+  <data name="dns_queries" xml:space="preserve"><value>DNS-kyselyt</value></data>
+  <data name="dns_tunnel_tool" xml:space="preserve"><value>, työkalu: {0}</value></data>
+  <data name="download_mbit" xml:space="preserve"><value>Lataus Mbit/s</value></data>
+  <data name="eapol_status" xml:space="preserve"><value>EAPOL: {0} laitetta, {1} kehystä nähty</value></data>
+  <data name="eapol_waiting" xml:space="preserve"><value>EAPOL: odottaa dataa</value></data>
+  <data name="encrypted_traffic" xml:space="preserve"><value>Salattu liikenne</value></data>
+  <data name="encryption" xml:space="preserve"><value>Salaus</value></data>
+  <data name="error" xml:space="preserve"><value>Virhe</value></data>
+  <data name="error_detail" xml:space="preserve"><value>Virhe: {0}</value></data>
+  <data name="evil_twin_findings" xml:space="preserve"><value>Evil Twin -havainnot</value></data>
+  <data name="example_mail" xml:space="preserve"><value>admin@esimerkki.fi</value></data>
+  <data name="field" xml:space="preserve"><value>Kenttä</value></data>
+  <data name="filter_ssid" xml:space="preserve"><value>Suodata SSID...</value></data>
+  <data name="hint_force" xml:space="preserve"><value>Force scan (S)</value></data>
+  <data name="hint_location" xml:space="preserve"><value>Vihje: sijaintilupa voi puuttua Windowsin asetuksista (Win11 24H2+).</value></data>
+  <data name="history" xml:space="preserve"><value>Historia</value></data>
+  <data name="history_empty" xml:space="preserve"><value>Ei hälytyksiä valitulla ajalla</value></data>
+  <data name="history_failed" xml:space="preserve"><value>Historiaa ei saatu ladattua</value></data>
+  <data name="honeypot_trap" xml:space="preserve"><value>Honeypot-ansa</value></data>
+  <data name="host_dns_log" xml:space="preserve"><value>DNS-loki</value></data>
+  <data name="host_dns_starting" xml:space="preserve"><value>DNS käynnistyy</value></data>
+  <data name="host_no_pktmon" xml:space="preserve"><value>ei Pktmonia</value></data>
+  <data name="host_running" xml:space="preserve"><value>Käynnissä: {0}, {1}</value></data>
+  <data name="hours_24" xml:space="preserve"><value>24 tuntia</value></data>
+  <data name="hysteresis" xml:space="preserve"><value>Hystereesi-nollaus (dBm)</value></data>
+  <data name="iprep_tooltip" xml:space="preserve"><value>Lähettää koneesi yhteyksien julkiset IP-osoitteet AbuseIPDB:lle ja OTX:lle (tai VirusTotalille), epäilyttävät myös RIPEstatille ja IPinfolle</value></data>
+  <data name="lang" xml:space="preserve"><value>fi</value></data>
+  <data name="language_failed" xml:space="preserve"><value>Kielen vaihto ei onnistunut</value></data>
+  <data name="latest_200" xml:space="preserve"><value>200 uusinta</value></data>
+  <data name="light" xml:space="preserve"><value>Vaalea</value></data>
+  <data name="likely" xml:space="preserve"><value>Todennäköinen</value></data>
+  <data name="likely_caps" xml:space="preserve"><value>TODENNÄKÖINEN</value></data>
+  <data name="locale" xml:space="preserve"><value>fi-FI</value></data>
+  <data name="low_risk" xml:space="preserve"><value>Matala riski</value></data>
+  <data name="mail_auto" xml:space="preserve"><value>Automaattinen hälytys</value></data>
+  <data name="mail_explanation" xml:space="preserve"><value>Selitys</value></data>
+  <data name="mail_target" xml:space="preserve"><value>Kohde</value></data>
+  <data name="malicious" xml:space="preserve"><value>Haitallinen</value></data>
+  <data name="max_folder_mb" xml:space="preserve"><value>Maks. hakemistokoko (Mt)</value></data>
+  <data name="msg_arp_conflict" xml:space="preserve"><value>ARP-ristiriita: {0} ja {1} väittävät molemmat osoitetta {2}</value></data>
+  <data name="msg_arp_flood" xml:space="preserve"><value>GratuitousARP-tulva: {0} lähetti {1} grARP:ia 30 s aikana — todennäköinen arpspoof/ettercap</value></data>
+  <data name="msg_arp_gateway" xml:space="preserve"><value>GATEWAY SPOOFING: {0} oikea MAC {1} → nyt {2} — MitM mahdollinen! (Jos vaihdoit reitittimen, käynnistä ohjelma uudelleen.)</value></data>
+  <data name="msg_beaconing" xml:space="preserve"><value>Säännöllinen liikenne: {0} väli {1:F0} s (CoV={2:F3}, n={3}{4})</value></data>
+  <data name="msg_captive" xml:space="preserve"><value>Captive portal havaittu: BSSID {0}, kaikki DNS → {1}</value></data>
+  <data name="msg_capture_lost" xml:space="preserve"><value>Pakettivalvonta on poikki: {0}. Viimeisin paketti klo {1:HH:mm:ss}. Yritetään uudelleen.</value></data>
+  <data name="msg_capture_restored" xml:space="preserve"><value>Pakettivalvonta toimii taas. Liikennettä ei valvottu klo {0:HH:mm:ss}–{1:HH:mm:ss}.</value></data>
+  <data name="msg_channel" xml:space="preserve"><value>Kanavasuositus: vaihda kanavalta {0} kanavalle {1} — häiriö {2:F1} → arv. {3:F1} ('{4}', {5})</value></data>
+  <data name="msg_correlated" xml:space="preserve"><value>Korreloitu uhka (score={0}): {1} — laite {2}</value></data>
+  <data name="msg_deauth" xml:space="preserve"><value>Deauth-myrsky: {0} kehystä {1} s (Deauth {2}, Disassoc {3}){4} — mahdollinen WPA-kaappausyritys</value></data>
+  <data name="msg_deauth_bcast" xml:space="preserve"><value>BROADCAST Deauth-myrsky: {0} broadcast-kehystä {1} s — kaikki asiakkaat irrotettiin!{2}</value></data>
+  <data name="msg_dns_tunnel" xml:space="preserve"><value>DNS-tunneli: {0} entropy={1:F2} avglen={2:F0} unique={3:P0} ({4} kyselyä{5})</value></data>
+  <data name="msg_honeypot_deauth" xml:space="preserve"><value>Deauth lähetetty decoy AP:lle ({0})</value></data>
+  <data name="msg_ja3" xml:space="preserve"><value>JA3-sormenjälki täsmää: {0} (hash={1}) laite={2}</value></data>
+  <data name="msg_ja4" xml:space="preserve"><value>JA4-sormenjälki täsmää: {0} (JA4={1}) laite={2}</value></data>
+  <data name="msg_new_ap" xml:space="preserve"><value>Uusi AP: '{0}' RSSI {1} dBm CH{2}</value></data>
+  <data name="msg_new_ap_db" xml:space="preserve"><value>Uusi AP: '{0}' {1} ({2}) CH{3}</value></data>
+  <data name="msg_new_device" xml:space="preserve"><value>Uusi laite: {0} ({1}) IP={2}</value></data>
+  <data name="msg_new_ports" xml:space="preserve"><value>Uudet portit: {0} ({1})</value></data>
+  <data name="msg_pmkid" xml:space="preserve"><value>PMKID-keräilymalli: {0} aloitti EAPOL-kättelyn {1} eri AP:n kanssa {2} sekunnissa (kynnys {3}). Mahdollinen hcxdumptool/hcxtools.</value></data>
+  <data name="msg_roam_suggestion" xml:space="preserve"><value>Harkitse liittymistä: {0}</value></data>
+  <data name="msg_rogue_dhcp" xml:space="preserve"><value>Rogue DHCP: {0} (serverIP={1} {2}) tarjoaa GW={3} — tunnettu GW {4}</value></data>
+  <data name="msg_rogue_dhcp6" xml:space="preserve"><value>Rogue DHCPv6: {0} ({1}) lähettää DHCPv6 {2} — tunnettu GW {3}</value></data>
+  <data name="msg_rogue_dhcp_net" xml:space="preserve"><value>[Network] Rogue DHCP: {0} ({1}) tarjoaa GW={2}</value></data>
+  <data name="msg_rogue_ra" xml:space="preserve"><value>Rogue Router Advertisement: {0} ({1}) lähettää RA — tuntematon reititin, mahdollinen MitM</value></data>
+  <data name="msg_ssid_changed" xml:space="preserve"><value>SSID muuttui! '{0}' → '{1}'</value></data>
+  <data name="msg_ssid_rapid" xml:space="preserve"><value>BSSID {0}: SSID vaihtuu {1} krt/min ('{2}' → '{3}') — todennäköinen Evil Twin / Probe-harvesting</value></data>
+  <data name="msg_suspicious_ap" xml:space="preserve"><value>Epäilyttävä '{0}': {1}</value></data>
+  <data name="msg_weak_signal" xml:space="preserve"><value>Signaali heikko: '{0}' {1} dBm (raja {2} dBm)</value></data>
+  <data name="name_device" xml:space="preserve"><value>Nimeä laite</value></data>
+  <data name="needs_monitor" xml:space="preserve"><value>Ei valvota: vaatii monitor-tilan (EnableMonitorMode)</value></data>
+  <data name="net_capturing" xml:space="preserve"><value>Kaappaa: {0}</value></data>
+  <data name="net_no_devices" xml:space="preserve"><value>Ei Npcap-laitteita</value></data>
+  <data name="net_not_found" xml:space="preserve"><value>Ethernet-adapteria '{0}' ei löydy</value></data>
+  <data name="networks" xml:space="preserve"><value>Verkot</value></data>
+  <data name="networks_found" xml:space="preserve"><value>Havaitut verkot</value></data>
+  <data name="no_blocks" xml:space="preserve"><value>Ei estoja — konfiguroi Unifi/pfSense/OPNsense</value></data>
+  <data name="no_devices" xml:space="preserve"><value>Ei laitteita rekisteröity.</value></data>
+  <data name="no_eapol" xml:space="preserve"><value>Ei EAPOL-aktiivisuutta</value></data>
+  <data name="no_files" xml:space="preserve"><value>Ei tiedostoja</value></data>
+  <data name="no_findings" xml:space="preserve"><value>Ei havaintoja</value></data>
+  <data name="no_findings_trap" xml:space="preserve"><value>Ei havaintoja — ansa aktiivinen</value></data>
+  <data name="no_ssid_changes" xml:space="preserve"><value>Ei SSID-vaihtoja havaittu</value></data>
+  <data name="no_threats" xml:space="preserve"><value>Ei uhkia havaittu</value></data>
+  <data name="not_known" xml:space="preserve"><value>Ei tiedossa</value></data>
+  <data name="observations" xml:space="preserve"><value>({0} havaintoa)</value></data>
+  <data name="open_networks" xml:space="preserve"><value>Avoimet</value></data>
+  <data name="open_pcap" xml:space="preserve"><value>avaa .pcap-tiedosto</value></data>
+  <data name="other" xml:space="preserve"><value>Muut</value></data>
+  <data name="other_lang" xml:space="preserve"><value>en</value></data>
+  <data name="other_lang_name" xml:space="preserve"><value>English</value></data>
+  <data name="otx_key" xml:space="preserve"><value>OTX API-avain</value></data>
+  <data name="outcome_cancelled" xml:space="preserve"><value>peruttu</value></data>
+  <data name="outcome_error" xml:space="preserve"><value>virhe</value></data>
+  <data name="outcome_ok" xml:space="preserve"><value>onnistui</value></data>
+  <data name="outcome_running" xml:space="preserve"><value>käynnissä</value></data>
+  <data name="pcap_auto" xml:space="preserve"><value>Automaattinen PCAP</value></data>
+  <data name="pcap_error" xml:space="preserve"><value>PCAP-virhe</value></data>
+  <data name="pcap_forensics" xml:space="preserve"><value>PCAP-forensiikka</value></data>
+  <data name="pcap_recordings" xml:space="preserve"><value>PCAP-nauhoitukset</value></data>
+  <data name="period" xml:space="preserve"><value>Ajanjakso</value></data>
+  <data name="ping_router" xml:space="preserve"><value>Ping reitittimeen ms</value></data>
+  <data name="pmkid_pattern" xml:space="preserve"><value>PMKID-keräilymalli — yli 3 AP / 60 s</value></data>
+  <data name="ports" xml:space="preserve"><value>Portit</value></data>
+  <data name="process_context" xml:space="preserve"><value>Prosessikonteksti</value></data>
+  <data name="process_unknown" xml:space="preserve"><value>tuntematon</value></data>
+  <data name="random_mac" xml:space="preserve"><value>Satunnaistettu MAC</value></data>
+  <data name="ready" xml:space="preserve"><value>Valmis</value></data>
+  <data name="reason_different" xml:space="preserve"><value>eri salaus ({0} → {1})</value></data>
+  <data name="reason_mixed_security" xml:space="preserve"><value>verkko näkyy sekä suojattuna että suojaamattomana ({0} / {1})</value></data>
+  <data name="reason_rapid" xml:space="preserve"><value>SSID vaihtuu {0} krt/min</value></data>
+  <data name="reason_ssid_changed" xml:space="preserve"><value>nimi vaihtui</value></data>
+  <data name="reason_vendor" xml:space="preserve"><value>eri valmistaja ({0} vs {1})</value></data>
+  <data name="reason_weaker" xml:space="preserve"><value>heikompi salaus ({0} → {1})</value></data>
+  <data name="recording" xml:space="preserve"><value>Nauhoittaa...</value></data>
+  <data name="recording_caps" xml:space="preserve"><value>NAUHOITTAA</value></data>
+  <data name="remove_trust" xml:space="preserve"><value>Poista luotto</value></data>
+  <data name="rename_failed" xml:space="preserve"><value>Nimen tallennus ei onnistunut</value></data>
+  <data name="rename_prompt" xml:space="preserve"><value>Laitteen {0} nimi (tyhjä poistaa nimen):</value></data>
+  <data name="request_failed" xml:space="preserve"><value>Pyyntö epäonnistui</value></data>
+  <data name="resolve" xml:space="preserve"><value>Kuittaa</value></data>
+  <data name="resolve_all" xml:space="preserve"><value>Kuittaa kaikki</value></data>
+  <data name="resolve_all_confirm" xml:space="preserve"><value>Kuitataanko kaikki avoimet hälytykset, myös ne joita suodatin ei näytä?</value></data>
+  <data name="resolve_failed" xml:space="preserve"><value>Kuittaus ei onnistunut</value></data>
+  <data name="retention_days" xml:space="preserve"><value>Säilytysaika (vrk)</value></data>
+  <data name="router_block" xml:space="preserve"><value>Reititin-esto</value></data>
+  <data name="save" xml:space="preserve"><value>Tallenna</value></data>
+  <data name="saved_with_warnings" xml:space="preserve"><value>Tallennettu varoituksilla</value></data>
+  <data name="scan" xml:space="preserve"><value>Skannaus</value></data>
+  <data name="scan_cancelled" xml:space="preserve"><value>Skannaus: peruttu</value></data>
+  <data name="scan_done" xml:space="preserve"><value>Skannaus: valmis</value></data>
+  <data name="scan_error" xml:space="preserve"><value>Skannaus: virhe</value></data>
+  <data name="scan_idle" xml:space="preserve"><value>Skannaus: ei aloitettu</value></data>
+  <data name="scan_interfaces" xml:space="preserve"><value>{0}/{1} rajapintaa</value></data>
+  <data name="scan_interval" xml:space="preserve"><value>Skannausväli (s)</value></data>
+  <data name="scan_line" xml:space="preserve"><value>{0} | tulos: {1} ({2}) | klo {3}</value></data>
+  <data name="scan_running" xml:space="preserve"><value>Skannaus: käynnissä...</value></data>
+  <data name="scan_running_forced" xml:space="preserve"><value>Skannaus: käynnissä (force)...</value></data>
+  <data name="scan_verb" xml:space="preserve"><value>Skannaa</value></data>
+  <data name="scanner_own" xml:space="preserve"><value>Oma liikenne: {0} kehystä (802.11-valvonta vaatii monitor-tilan)</value></data>
+  <data name="scanner_passive" xml:space="preserve"><value>Passiivisesti: {0} AP:ta</value></data>
+  <data name="scanner_waiting" xml:space="preserve"><value>Odottaa paketteja...</value></data>
+  <data name="scanning" xml:space="preserve"><value>Skannaus...</value></data>
+  <data name="security_col" xml:space="preserve"><value>Turva</value></data>
+  <data name="security_split" xml:space="preserve"><value>Tietoturvajakauma</value></data>
+  <data name="seen" xml:space="preserve"><value>Nähty</value></data>
+  <data name="sensor_coverage" xml:space="preserve"><value>Sensorikattavuus</value></data>
+  <data name="sensor_host" xml:space="preserve"><value>Host-sensori</value></data>
+  <data name="sensor_network" xml:space="preserve"><value>Verkkosensori</value></data>
+  <data name="sensor_own_wlan" xml:space="preserve"><value>WLAN (oma liikenne)</value></data>
+  <data name="settings" xml:space="preserve"><value>Asetukset</value></data>
+  <data name="settings_load_failed" xml:space="preserve"><value>Asetuksia ei voitu ladata</value></data>
+  <data name="settings_saved" xml:space="preserve"><value>Asetukset tallennettu ja otettu käyttöön</value></data>
+  <data name="sev1" xml:space="preserve"><value>Tiedoksi</value></data>
+  <data name="sev2" xml:space="preserve"><value>Varoitus</value></data>
+  <data name="sev3" xml:space="preserve"><value>Vakava</value></data>
+  <data name="sev_name_1" xml:space="preserve"><value>Seuranta</value></data>
+  <data name="sev_name_2" xml:space="preserve"><value>Epäilyttävä</value></data>
+  <data name="sev_name_3" xml:space="preserve"><value>KRIITTINEN</value></data>
+  <data name="sev_serious_only" xml:space="preserve"><value>Vain vakavat</value></data>
+  <data name="sev_warn_up" xml:space="preserve"><value>Varoitukset ja vakavat</value></data>
+  <data name="severity" xml:space="preserve"><value>Vakavuus</value></data>
+  <data name="signal" xml:space="preserve"><value>Signaali</value></data>
+  <data name="signal_strength" xml:space="preserve"><value>Signaalivahvuus (RSSI)</value></data>
+  <data name="smtp_port" xml:space="preserve"><value>SMTP-portti</value></data>
+  <data name="smtp_recipient" xml:space="preserve"><value>SMTP vastaanottaja</value></data>
+  <data name="smtp_server" xml:space="preserve"><value>SMTP-palvelin</value></data>
+  <data name="sort_hint" xml:space="preserve"><value>Klikkaa sarakeotsikkoa lajitellaksesi</value></data>
+  <data name="speed_confirm" xml:space="preserve"><value>Mittaus kestää noin 6 sekuntia ja käyttää nopealla yhteydellä satoja megatavuja dataa. Aloitetaanko?</value></data>
+  <data name="speed_empty_file" xml:space="preserve"><value>palvelin palautti tyhjän tiedoston</value></data>
+  <data name="speed_failed" xml:space="preserve"><value>Mittaus epäonnistui</value></data>
+  <data name="speed_failed_alert" xml:space="preserve"><value>Nopeusmittaus epäonnistui</value></data>
+  <data name="speed_interrupted" xml:space="preserve"><value>lataus keskeytyi</value></data>
+  <data name="speed_measure" xml:space="preserve"><value>Mittaa</value></data>
+  <data name="speed_never" xml:space="preserve"><value>Ei vielä mitattu</value></data>
+  <data name="speed_no_data" xml:space="preserve"><value>palvelin ei lähettänyt dataa</value></data>
+  <data name="speed_not_started" xml:space="preserve"><value>Mittaus ei käynnistynyt</value></data>
+  <data name="speed_running" xml:space="preserve"><value>Mitataan…</value></data>
+  <data name="speed_tested" xml:space="preserve"><value>Mitattu {0}, dataa kului {1} Mt</value></data>
+  <data name="spot_80211" xml:space="preserve"><value>802.11 management: Beacon/Probe/Deauth ei havainnoida</value></data>
+  <data name="spot_dhcp" xml:space="preserve"><value>DHCP: rogue DHCP -tunnistus ei toimi</value></data>
+  <data name="spot_encrypted" xml:space="preserve"><value>Salattu liikenne: WPA2/3-suojattu sisältö ei näy</value></data>
+  <data name="spot_process" xml:space="preserve"><value>Prosessikonteksti: ohjelma näkyy vain uhkahälytyksissä, ei liikennehavainnoissa</value></data>
+  <data name="ssid_change_detail" xml:space="preserve"><value>BSSID {0}: {1} vaihtoa/min (nykyinen SSID: '{2}')</value></data>
+  <data name="ssid_history" xml:space="preserve"><value>SSID-vaihtohistoria</value></data>
+  <data name="ssid_history_sub" xml:space="preserve"><value>Evil Twin -vahvistus: sama MAC useilla nimillä</value></data>
+  <data name="ssid_name" xml:space="preserve"><value>SSID/Nimi</value></data>
+  <data name="standby" xml:space="preserve"><value>Valmiustila</value></data>
+  <data name="state" xml:space="preserve"><value>Tila</value></data>
+  <data name="static_file" xml:space="preserve"><value>Staattinen tiedosto</value></data>
+  <data name="stopped" xml:space="preserve"><value>Pysäytetty</value></data>
+  <data name="suspected" xml:space="preserve"><value>Epäilty</value></data>
+  <data name="suspected_caps" xml:space="preserve"><value>EPÄILTY</value></data>
+  <data name="suspicious" xml:space="preserve"><value>Epäilyttävä</value></data>
+  <data name="switch_language" xml:space="preserve"><value>Vaihda kieli</value></data>
+  <data name="this_computer" xml:space="preserve"><value>Tämä tietokone</value></data>
+  <data name="threat_intel" xml:space="preserve"><value>Uhkatiedustelu</value></data>
+  <data name="ti_active" xml:space="preserve"><value>TI: aktiivinen — {0} · IP-osoitteet: ei</value></data>
+  <data name="ti_active_ip" xml:space="preserve"><value>TI: aktiivinen — {0} · IP-osoitteet: kyllä</value></data>
+  <data name="ti_check_ip" xml:space="preserve"><value>Tarkista myös IP-osoitteet</value></data>
+  <data name="ti_counts" xml:space="preserve"><value>TI: {0} kyselyä, {1} uhkaa, {2} API-kutsua</value></data>
+  <data name="ti_enabled" xml:space="preserve"><value>Uhkatiedustelu käytössä</value></data>
+  <data name="ti_hops" xml:space="preserve"><value>{0} hyppyä</value></data>
+  <data name="ti_level_low" xml:space="preserve"><value>matala riski</value></data>
+  <data name="ti_level_malicious" xml:space="preserve"><value>haitallinen</value></data>
+  <data name="ti_level_suspicious" xml:space="preserve"><value>epäilyttävä</value></data>
+  <data name="ti_off" xml:space="preserve"><value>TI: pois käytöstä</value></data>
+  <data name="ti_off_config" xml:space="preserve"><value>TI: pois käytöstä (EnableThreatIntel=false)</value></data>
+  <data name="ti_off_no_key" xml:space="preserve"><value>TI: pois käytöstä (aseta vähintään yksi API-avain)</value></data>
+  <data name="ti_shared" xml:space="preserve"><value>suuren pilvipalvelun yhteiskäyttöinen osoite</value></data>
+  <data name="ti_tor" xml:space="preserve"><value>Tor-verkko</value></data>
+  <data name="time" xml:space="preserve"><value>Aika</value></data>
+  <data name="title_detector" xml:space="preserve"><value>Detektori</value></data>
+  <data name="title_ja3" xml:space="preserve"><value>JA3-osuma</value></data>
+  <data name="title_ja4" xml:space="preserve"><value>JA4-osuma</value></data>
+  <data name="title_pmkid" xml:space="preserve"><value>PMKID-keräily</value></data>
+  <data name="title_ssid_change" xml:space="preserve"><value>SSID-muutos</value></data>
+  <data name="tool_aireplay" xml:space="preserve"><value>aireplay-ng -0 / wifijammer tyypillinen</value></data>
+  <data name="tool_default" xml:space="preserve"><value>aireplay-ng/mdk oletusarvo</value></data>
+  <data name="tool_mdk" xml:space="preserve"><value>mdk3/mdk4 tyypillinen</value></data>
+  <data name="top10" xml:space="preserve"><value>Top-10 pisteytys</value></data>
+  <data name="top_services" xml:space="preserve"><value>Top Palvelut</value></data>
+  <data name="traffic_findings" xml:space="preserve"><value>Liikennehavainnot</value></data>
+  <data name="traffic_sub" xml:space="preserve"><value>(oma liikenne ja avoimet verkot)</value></data>
+  <data name="trend" xml:space="preserve"><value>Trendi</value></data>
+  <data name="trust" xml:space="preserve"><value>Luota</value></data>
+  <data name="trusted" xml:space="preserve"><value>Luotettu</value></data>
+  <data name="type" xml:space="preserve"><value>Tyyppi</value></data>
+  <data name="type_Anomaly_ARP_SWEEP" xml:space="preserve"><value>ARP-skannaus</value></data>
+  <data name="type_Anomaly_DATA_EXFIL" xml:space="preserve"><value>Suuri siirto yöllä</value></data>
+  <data name="type_Anomaly_DNS_EXPLOSION" xml:space="preserve"><value>DNS-tulva</value></data>
+  <data name="type_Anomaly_NIGHT_ACTIVITY" xml:space="preserve"><value>Yöaktiivisuus</value></data>
+  <data name="type_Anomaly_TRAFFIC_SPIKE" xml:space="preserve"><value>Liikennepiikki</value></data>
+  <data name="type_ArpPoisoning" xml:space="preserve"><value>ARP-myrkytys</value></data>
+  <data name="type_Beaconing" xml:space="preserve"><value>Säännöllinen yhteydenotto</value></data>
+  <data name="type_CaptivePortal" xml:space="preserve"><value>Kirjautumisportaali</value></data>
+  <data name="type_CaptureLost" xml:space="preserve"><value>Valvonta poikki</value></data>
+  <data name="type_CaptureRestored" xml:space="preserve"><value>Valvonta palautui</value></data>
+  <data name="type_ChannelRecommendation" xml:space="preserve"><value>Kanavasuositus</value></data>
+  <data name="type_CorrelatedThreat" xml:space="preserve"><value>Yhdistetty uhka</value></data>
+  <data name="type_DeauthBroadcast" xml:space="preserve"><value>Deauth-hyökkäys</value></data>
+  <data name="type_DeauthStorm" xml:space="preserve"><value>Deauth-myrsky</value></data>
+  <data name="type_DnsTunnel" xml:space="preserve"><value>DNS-tunneli</value></data>
+  <data name="type_EapolAttack" xml:space="preserve"><value>Kättelyhyökkäys</value></data>
+  <data name="type_EvilTwin" xml:space="preserve"><value>Väärennetty verkko</value></data>
+  <data name="type_JA3Malware" xml:space="preserve"><value>Haittaohjelman sormenjälki</value></data>
+  <data name="type_NewAP" xml:space="preserve"><value>Uusi tukiasema</value></data>
+  <data name="type_NewDevice" xml:space="preserve"><value>Uusi laite</value></data>
+  <data name="type_NewPort" xml:space="preserve"><value>Uusi avoin portti</value></data>
+  <data name="type_PortScan" xml:space="preserve"><value>Porttiskannaus</value></data>
+  <data name="type_Roaming" xml:space="preserve"><value>Tukiaseman vaihto</value></data>
+  <data name="type_RoamSuggestion" xml:space="preserve"><value>Verkkosuositus</value></data>
+  <data name="type_RogueDhcp" xml:space="preserve"><value>Vieras DHCP-palvelin</value></data>
+  <data name="type_RogueDHCPv6" xml:space="preserve"><value>Vieras DHCPv6-palvelin</value></data>
+  <data name="type_RogueRA" xml:space="preserve"><value>Vieras IPv6-reititin</value></data>
+  <data name="type_ThreatIntelLow" xml:space="preserve"><value>Uhkatiedustelu, matala riski</value></data>
+  <data name="type_WeakSignal" xml:space="preserve"><value>Heikko signaali</value></data>
+  <data name="unchanged_if_empty" xml:space="preserve"><value>(ei muuteta jos tyhjä)</value></data>
+  <data name="unknown" xml:space="preserve"><value>Tuntematon</value></data>
+  <data name="updated" xml:space="preserve"><value>Päivitetty</value></data>
+  <data name="value" xml:space="preserve"><value>Arvo</value></data>
+  <data name="vendor" xml:space="preserve"><value>Valmistaja</value></data>
+  <data name="waiting" xml:space="preserve"><value>Odottaa...</value></data>
+  <data name="warn_console_rows" xml:space="preserve"><value>⚠ MaxConsoleRows ({0}) epätavallinen arvo (suositus 10–30).</value></data>
+  <data name="warn_cooldown" xml:space="preserve"><value>⚠ AlertCooldownSeconds ({0}) negatiivinen.</value></data>
+  <data name="warn_history_points" xml:space="preserve"><value>⚠ MaxHistoryPoints ({0}) suositus 60–360.</value></data>
+  <data name="warn_iprep_needs_key" xml:space="preserve"><value>⚠ IP-osoitteiden arviointi vaatii AbuseIPDB-, OTX- tai VirusTotal-avaimen.</value></data>
+  <data name="warn_iprep_needs_ti" xml:space="preserve"><value>⚠ EnableIpReputation ei vaikuta, ellei EnableThreatIntel ole päällä.</value></data>
+  <data name="warn_json_retention" xml:space="preserve"><value>⚠ JsonRetentionHours ({0}) alle 1 — raportit poistetaan heti.</value></data>
+  <data name="warn_language" xml:space="preserve"><value>⚠ Language '{0}' ei ole tuettu, käytössä suomi (tuetut: fi, en).</value></data>
+  <data name="warn_rssi_clear" xml:space="preserve"><value>⚠ RssiAlertClearThreshold ({0}) pitää olla suurempi kuin RssiAlertThreshold ({1}) jotta hystereesi toimii.</value></data>
+  <data name="warn_rssi_high" xml:space="preserve"><value>⚠ RssiAlertThreshold ({0} dBm) yli -50 — hälyttää lähes jatkuvasti.</value></data>
+  <data name="warn_save_dir" xml:space="preserve"><value>⚠ SaveDirectory '{0}' ei ole olemassa — luodaan automaattisesti.</value></data>
+  <data name="warn_save_interval" xml:space="preserve"><value>⚠ SaveIntervalSeconds ({0}) alle 5 s — paljon levykirjoituksia.</value></data>
+  <data name="warn_scan_interval" xml:space="preserve"><value>⚠ MinScanIntervalSeconds ({0}) alle 5 s — voi kuormittaa WiFi-adapteria.</value></data>
+  <data name="warn_scan_timeout" xml:space="preserve"><value>⚠ ScanTimeoutSeconds ({0}) alle 3 s.</value></data>
+  <data name="warn_speed_url" xml:space="preserve"><value>⚠ SpeedTestUrl '{0}' ei ole kelvollinen URL.</value></data>
+  <data name="warn_webhook_url" xml:space="preserve"><value>⚠ AlertWebhookUrl ei ole kelvollinen URL.</value></data>
+  <data name="webhooks" xml:space="preserve"><value>Webhookit</value></data>
+</root>

@@ -223,9 +223,7 @@ namespace WifiAnalyzerPro
                 CorrelatedScore = score,
                 Severity        = sev,
                 Indicators      = indicators,
-                Detail          = $"Korreloitu uhka (score={score}): " +
-                                  string.Join(", ", indicators) +
-                                  $" — laite {mac}"
+                Detail          = L.F("msg_correlated", score, string.Join(", ", indicators), mac)
             };
         }
     }

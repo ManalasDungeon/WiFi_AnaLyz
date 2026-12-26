@@ -96,7 +96,7 @@ namespace WifiAnalyzerPro
             get
             {
                 var running = _sources.Where(s => s.IsRunning).ToList();
-                if (!running.Any()) return "Pysäytetty";
+                if (!running.Any()) return L.T("stopped");
                 return string.Join(" · ", running.Select(s => s.Name));
             }
         }
@@ -129,13 +129,13 @@ namespace WifiAnalyzerPro
         {
             var spots = new List<string>();
             if (!active.Any(c => c.Covers80211Management))
-                spots.Add("802.11 management: Beacon/Probe/Deauth ei havainnoida");
+                spots.Add(L.T("spot_80211"));
             if (!active.Any(c => c.CoversEncrypted))
-                spots.Add("Salattu liikenne: WPA2/3-suojattu sisältö ei näy");
+                spots.Add(L.T("spot_encrypted"));
             if (!active.Any(c => c.CoversProcessContext))
-                spots.Add("Prosessikonteksti: ohjelma näkyy vain uhkahälytyksissä, ei liikennehavainnoissa");
+                spots.Add(L.T("spot_process"));
             if (!active.Any(c => c.CoversDhcp))
-                spots.Add("DHCP: rogue DHCP -tunnistus ei toimi");
+                spots.Add(L.T("spot_dhcp"));
             return spots;
         }
 

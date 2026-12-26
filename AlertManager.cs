@@ -72,14 +72,15 @@ namespace WifiAnalyzerPro
 
         /// <param name="cooldownKey">Mitä toistoa vaimennetaan. Oletuksena laite.</param>
         /// <param name="severity">1–3. Oletuksena tyypin mukaan.</param>
-        public void Add(string type, string bssid, string message, string cooldownKey = null, int severity = 0)
+        public void Add(string type, string bssid, string message, string cooldownKey = null, int severity = 0,
+            AlertDetails details = null)
         {
             lock (_suppressedLock)
                 if (_suppressedTypes.Contains(type ?? "")) return;
             if (!ShouldAlert(type, cooldownKey ?? bssid)) return;
 
             var entry = new AlertEntry { Time = DateTime.Now, Type = type, Bssid = bssid, Message = message,
-                                         Severity = severity > 0 ? severity : AlertSeverity.Of(type) };
+                                         Severity = severity > 0 ? severity : AlertSeverity.Of(type), Details = details };
 
             lock (_alertLock)
             {

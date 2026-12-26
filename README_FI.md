@@ -163,6 +163,12 @@ Ohjelma luo `wifi_config.json`:n automaattisesti ensimmäisellä käynnistyskerr
 }
 ```
 
+### Kieli
+
+Vaihda kieli dashboardin yläpalkin **English / Suomi** -painikkeesta tai aseta `"Language"`-arvoksi `"fi"` tai `"en"`. Historiassa jo olevat hälytykset säilyvät sillä kielellä, jolla ne syntyivät. Konsolinäkymä, lokit ja compliance-raportti ovat vain suomeksi.
+
+Tekstit ovat tiedostoissa `Resources/Strings.resx` (suomi) ja `Resources/Strings.en.resx` (englanti). Uusi kieli lisätään tekemällä `Strings.<koodi>.resx` ja lisäämällä koodi `L.cs`-tiedoston `Supported`-listaan. Testit tarkistavat, että kaikissa kielissä on samat tekstit.
+
 ### Avaimet ja salasanat
 
 Kirjoita API-avain tai salasana tiedostoon tavallisena tekstinä. Ohjelma salaa sen Windowsin DPAPI:lla, kun se lukee tiedoston, ja arvo muuttuu muotoon `"dpapi:..."`. Salauksen voi purkaa vain sama Windows-käyttäjä samalla koneella.

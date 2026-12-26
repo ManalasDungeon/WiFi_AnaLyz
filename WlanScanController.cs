@@ -27,8 +27,8 @@ namespace WifiAnalyzerPro
         }
         private int _scanInProgress = 0;
 
-        private volatile string _scanStatus        = "Skannaus: ei aloitettu";
-        private volatile string _scanLastErrorHint = "";
+        private volatile string _scanStatus        = "scan_idle"; // tekstin avain
+        private volatile string _scanLastErrorHint = ""; // tekstin avain tai järjestelmän virheviesti
         private volatile int    _scanLastOkInterfaces    = -1;
         private volatile int    _scanLastTotalInterfaces = -1;
         private long            _scanStartedTicks  = 0;
@@ -53,10 +53,13 @@ namespace WifiAnalyzerPro
             ApplyConfig(services.Config);
         }
 
+        /// <summary>None, Running, Ok, Cancelled tai Error.</summary>
+        public string Outcome => ScanLastOutcome.ToString();
+
         public bool   IsScanRunning => Interlocked.CompareExchange(ref _scanInProgress, 0, 0) == 1;
 
         /// <summary>Käyttäjälle näytettävä vihje, esimerkiksi puuttuva sijaintilupa.</summary>
-        public void SetHint(string hint) => _scanLastErrorHint = hint;
+        public void SetHint(string textKey) => _scanLastErrorHint = textKey;
 
         /// <summary>Kirjaa, että verkkolista saatiin luettua.</summary>
         public void MarkRefreshed(DateTime now) => _lastBssRefresh = now;
@@ -75,20 +78,20 @@ namespace WifiAnalyzerPro
             string when   = finished > 0 ? new DateTime(finished).ToString("HH:mm:ss")
                           : started  > 0 ? new DateTime(started).ToString("HH:mm:ss") : "--:--:--";
             string okInfo = (_scanLastOkInterfaces >= 0 && _scanLastTotalInterfaces >= 0)
-                ? $"{_scanLastOkInterfaces}/{_scanLastTotalInterfaces} rajapintaa" : "—";
+                ? L.F("scan_interfaces", _scanLastOkInterfaces, _scanLastTotalInterfaces) : "—";
             char spin = withSpinner && IsScanRunning
                 ? _spinnerSeq[(Environment.TickCount / 200) % _spinnerSeq.Length] : ' ';
-            string hint = string.IsNullOrWhiteSpace(_scanLastErrorHint) ? "" : $" | {_scanLastErrorHint}";
+            string hint = string.IsNullOrWhiteSpace(_scanLastErrorHint) ? "" : $" | {L.T(_scanLastErrorHint)}";
             string outcome = ScanLastOutcome switch
             {
                 ScanOutcome.None      => "N/A",
-                ScanOutcome.Running   => "käynnissä",
-                ScanOutcome.Ok        => "onnistui",
-                ScanOutcome.Cancelled => "peruttu",
-                ScanOutcome.Error     => "virhe",
+                ScanOutcome.Running   => L.T("outcome_running"),
+                ScanOutcome.Ok        => L.T("outcome_ok"),
+                ScanOutcome.Cancelled => L.T("outcome_cancelled"),
+                ScanOutcome.Error     => L.T("outcome_error"),
                 _                     => "?"
             };
-            return $"{spin} {_scanStatus} | tulos: {outcome} ({okInfo}) | klo {when}{hint}";
+            return $"{spin} {L.F("scan_line", L.T(_scanStatus), outcome, okInfo, when)}{hint}";
         }
 
         /// <summary>Aloittaa skannauksen, jos edellisestä on riittävästi aikaa tai tiedot ovat vanhentuneet.</summary>
@@ -118,9 +121,9 @@ namespace WifiAnalyzerPro
         {
             if (Interlocked.CompareExchange(ref _scanInProgress, 1, 0) != 0) return;
             _lastActiveScanAttempt   = now;
-            _scanStatus              = forced ? "Skannaus: käynnissä (force)..." : "Skannaus: käynnissä...";
+            _scanStatus              = forced ? "scan_running_forced" : "scan_running";
             ScanLastOutcome          = ScanOutcome.Running;
-            _scanLastErrorHint       = forced ? "Force scan (S)" : "";
+            _scanLastErrorHint       = forced ? "hint_force" : "";
             _scanLastOkInterfaces    = -1;
             _scanLastTotalInterfaces = -1;
             Interlocked.Exchange(ref _scanStartedTicks,  now.Ticks);
@@ -139,7 +142,7 @@ namespace WifiAnalyzerPro
                     int ok          = scanned?.Count() ?? 0;
                     _scanLastOkInterfaces = ok;
                     ScanLastOutcome = ScanOutcome.Ok;
-                    _scanStatus     = "Skannaus: valmis";
+                    _scanStatus     = "scan_done";
                     Interlocked.Exchange(ref _scanFinishedTicks, DateTime.Now.Ticks);
                     int newSec = total > 0 && ok < total
                         ? Math.Min(10, timeoutSec + 2)
@@ -149,21 +152,21 @@ namespace WifiAnalyzerPro
                 catch (UnauthorizedAccessException)
                 {
                     ScanLastOutcome    = ScanOutcome.Error;
-                    _scanStatus        = "Skannaus: virhe";
-                    _scanLastErrorHint = "Location-permission voi puuttua (Win11 24H2+).";
+                    _scanStatus        = "scan_error";
+                    _scanLastErrorHint = "hint_location";
                     LastScanFailure    = DateTime.Now;
                     Interlocked.Exchange(ref _scanFinishedTicks, DateTime.Now.Ticks);
                 }
                 catch (OperationCanceledException)
                 {
                     ScanLastOutcome = ScanOutcome.Cancelled;
-                    _scanStatus     = "Skannaus: peruttu";
+                    _scanStatus     = "scan_cancelled";
                     Interlocked.Exchange(ref _scanFinishedTicks, DateTime.Now.Ticks);
                 }
                 catch (Exception ex)
                 {
                     ScanLastOutcome = ScanOutcome.Error;
-                    _scanStatus     = "Skannaus: virhe";
+                    _scanStatus     = "scan_error";
                     LastScanFailure = DateTime.Now;
                     AppLogger.Log($"[Scan] {ex.Message}");
                     Interlocked.Exchange(ref _scanFinishedTicks, DateTime.Now.Ticks);

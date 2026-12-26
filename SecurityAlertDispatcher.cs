@@ -99,7 +99,7 @@ namespace WifiAnalyzerPro
         {
             string ts    = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             string emoji = severity >= 3 ? "🚨" : severity >= 2 ? "⚠️" : "ℹ️";
-            string sev   = severity >= 3 ? "KRIITTINEN" : severity >= 2 ? "Epäilyttävä" : "Seuranta";
+            string sev   = L.T(severity >= 3 ? "sev_name_3" : severity >= 2 ? "sev_name_2" : "sev_name_1");
 
             var tasks = new List<Task>();
 
@@ -139,14 +139,14 @@ namespace WifiAnalyzerPro
                     new
                     {
                         title       = $"{emoji} {sev}: {type}",
-                        description = $"**Kohde:** `{subject}`\n**Selitys:** {detail}",
+                        description = $"**{L.T("mail_target")}:** `{subject}`\n**{L.T("mail_explanation")}:** {detail}",
                         color,
                         fields = new[]
                         {
-                            new { name = "Vakavuus", value = $"{severity}/3", inline = true },
-                            new { name = "Aika",     value = ts,             inline = true },
+                            new { name = L.T("severity"), value = $"{severity}/3", inline = true },
+                            new { name = L.T("time"),     value = ts,             inline = true },
                         },
-                        footer = new { text = "WifiAnalyzerPro · Automaattinen hälytys" }
+                        footer = new { text = "WifiAnalyzerPro · " + L.T("mail_auto") }
                     }
                 }
             };
@@ -184,7 +184,7 @@ namespace WifiAnalyzerPro
                                 text = new
                                 {
                                     type = "mrkdwn",
-                                    text = $"{emoji} *{sev}: {type}*\n*Kohde:* `{subject}`\n*Selitys:* {detail}"
+                                    text = $"{emoji} *{sev}: {type}*\n*{L.T("mail_target")}:* `{subject}`\n*{L.T("mail_explanation")}:* {detail}"
                                 }
                             },
                             new
@@ -192,7 +192,7 @@ namespace WifiAnalyzerPro
                                 type = "context",
                                 elements = new[]
                                 {
-                                    new { type = "mrkdwn", text = $"Vakavuus: *{severity}/3* · {ts} · WifiAnalyzerPro" }
+                                    new { type = "mrkdwn", text = $"{L.T("severity")}: *{severity}/3* · {ts} · WifiAnalyzerPro" }
                                 }
                             }
                         }
@@ -244,15 +244,15 @@ namespace WifiAnalyzerPro
                     $"<h2 style='color:{(severity >= 3 ? "#ef4444" : severity >= 2 ? "#f97316" : "#ecc94b")}'>" +
                     $"{emoji} {sev}: {System.Net.WebUtility.HtmlEncode(type)}</h2>" +
                     $"<table style='border-collapse:collapse;width:100%'>" +
-                    $"<tr><td style='padding:6px;color:#94a3b8;width:120px'>Kohde</td>" +
+                    $"<tr><td style='padding:6px;color:#94a3b8;width:120px'>{L.T("mail_target")}</td>" +
                     $"<td style='padding:6px'><code>{System.Net.WebUtility.HtmlEncode(subject)}</code></td></tr>" +
-                    $"<tr><td style='padding:6px;color:#94a3b8'>Selitys</td>" +
+                    $"<tr><td style='padding:6px;color:#94a3b8'>{L.T("mail_explanation")}</td>" +
                     $"<td style='padding:6px'>{System.Net.WebUtility.HtmlEncode(detail)}</td></tr>" +
-                    $"<tr><td style='padding:6px;color:#94a3b8'>Vakavuus</td>" +
+                    $"<tr><td style='padding:6px;color:#94a3b8'>{L.T("severity")}</td>" +
                     $"<td style='padding:6px'>{severity}/3</td></tr>" +
-                    $"<tr><td style='padding:6px;color:#94a3b8'>Aika</td>" +
+                    $"<tr><td style='padding:6px;color:#94a3b8'>{L.T("time")}</td>" +
                     $"<td style='padding:6px'>{ts}</td></tr></table>" +
-                    $"<p style='color:#475569;font-size:12px;margin-top:20px'>WifiAnalyzerPro — Automaattinen hälytys</p>" +
+                    $"<p style='color:#475569;font-size:12px;margin-top:20px'>WifiAnalyzerPro — {L.T("mail_auto")}</p>" +
                     $"</body></html>";
 
                 using var msg = new System.Net.Mail.MailMessage();

@@ -159,10 +159,10 @@ namespace WifiAnalyzerPro
             // Evil Twin on jo täysin erillisessä 3-tason tunnistimessaan.
             _ssidTracker.RapidChangeSuspected += evt =>
             {
-                string detail = $"BSSID {evt.Bssid}: SSID vaihtuu {evt.ChangesPerMinute} krt/min " +
-                                $"('{evt.OldSsid}' → '{evt.NewSsid}') — todennäköinen Evil Twin / Probe-harvesting";
-                _alerts.Add("EvilTwin", evt.Bssid, detail);
-                _alertDispatcher?.SendAsync("SSID-muutos", evt.Bssid, detail, 2);
+                string detail = L.F("msg_ssid_rapid", evt.Bssid, evt.ChangesPerMinute, evt.OldSsid, evt.NewSsid);
+                _alerts.Add("EvilTwin", evt.Bssid, detail,
+                    details: new AlertDetails(2, evt.NewSsid, L.F("reason_rapid", evt.ChangesPerMinute)));
+                _alertDispatcher?.SendAsync(L.T("title_ssid_change"), evt.Bssid, detail, 2);
             };
 
             // Captive portal -hälytys (vain jos DetectCaptivePortal=true)
@@ -170,8 +170,7 @@ namespace WifiAnalyzerPro
             {
                 _hiddenNodeTracker.CaptivePortalDetected += (bssid, dominantTarget) =>
                 {
-                    string msg = $"Captive portal havaittu: BSSID {bssid}, " +
-                                 $"kaikki DNS → {dominantTarget}";
+                    string msg = L.F("msg_captive", bssid, dominantTarget);
                     _alerts.Add("CaptivePortal", bssid, msg);
                     _alertDispatcher?.SendAsync("CaptivePortal", bssid, msg, 2);
                     AppLogger.Log($"[CaptivePortal] {msg}");
@@ -239,10 +238,9 @@ namespace WifiAnalyzerPro
                 {
                     result.ThreatLabel    = label;
                     result.IsKnownMalware = true;
-                    string msg = $"JA3-sormenjälki täsmää: {label} " +
-                                 $"(hash={ja3Hash}) laite={srcMac}";
+                    string msg = L.F("msg_ja3", label, ja3Hash, srcMac);
                     _alerts.Add("ThreatIntel", srcMac, msg);
-                    _alertDispatcher?.SendAsync("JA3-osuma", srcMac, msg, 2);
+                    _alertDispatcher?.SendAsync(L.T("title_ja3"), srcMac, msg, 2);
                     _correlator.AddIndicator(srcMac, ThreatIndicator.ThreatIntelHit,
                         _oui.Lookup(srcMac));
                 }
@@ -264,9 +262,9 @@ namespace WifiAnalyzerPro
                 {
                     result.ThreatLabel    = label;
                     result.IsKnownMalware = true;
-                    string msg = $"JA4-sormenjälki täsmää: {label} (JA4={ja4}) laite={srcMac}";
+                    string msg = L.F("msg_ja4", label, ja4, srcMac);
                     _alerts.Add("ThreatIntel", srcMac, msg);
-                    _alertDispatcher?.SendAsync("JA4-osuma", srcMac, msg, 2);
+                    _alertDispatcher?.SendAsync(L.T("title_ja4"), srcMac, msg, 2);
                     _correlator.AddIndicator(srcMac, ThreatIndicator.ThreatIntelHit,
                         _oui.Lookup(srcMac));
                 }
@@ -290,10 +288,9 @@ namespace WifiAnalyzerPro
                         _oui.Lookup(senderMac), senderIp);
                     if (isNew)
                     {
-                        string msg = $"Uusi laite: {senderMac} " +
-                                     $"({_oui.Lookup(senderMac)}) IP={senderIp}";
+                        string msg = L.F("msg_new_device", senderMac, _oui.Lookup(senderMac), senderIp);
                         _alerts.Add("NewDevice", senderMac, msg);
-                        _alertDispatcher?.SendAsync("Uusi laite", senderMac, msg, 1);
+                        _alertDispatcher?.SendAsync(L.T("type_NewDevice"), senderMac, msg, 1);
                         AppLogger.Log($"[Baseline] {msg}");
                     }
                 }
@@ -363,7 +360,7 @@ namespace WifiAnalyzerPro
             {
                 _dnsTunnelAlerts.Enqueue(alert);
                 _alerts.Add("DnsTunnel", alert.SourceMac, alert.Detail);
-                _alertDispatcher?.SendAsync("DNS-tunneli", alert.SourceMac, alert.Detail, 3);
+                _alertDispatcher?.SendAsync(L.T("type_DnsTunnel"), alert.SourceMac, alert.Detail, 3);
                 _correlator.AddIndicator(alert.SourceMac, ThreatIndicator.DnsTunneling,
                     _oui.Lookup(alert.SourceMac));
             };
@@ -373,11 +370,11 @@ namespace WifiAnalyzerPro
                 _arpAlerts.Enqueue(alert);
                 int sev = alert.IsGatewaySpoofing ? 3 : 2;
                 _alerts.Add("ArpPoisoning", alert.AttackerMac, alert.Detail);
-                _alertDispatcher?.SendAsync("ARP-myrkytys", alert.AttackerMac, alert.Detail, sev);
+                _alertDispatcher?.SendAsync(L.T("type_ArpPoisoning"), alert.AttackerMac, alert.Detail, sev);
                 _correlator.AddIndicator(alert.AttackerMac, ThreatIndicator.ArpPoisoning,
                     _oui.Lookup(alert.AttackerMac));
                 if (sev == 3)
-                    _enforcer.TryBlock(alert.AttackerMac, "ARP-myrkytys: gateway spoofing");
+                    _enforcer.TryBlock(alert.AttackerMac, L.T("block_arp"));
             };
 
 
@@ -385,10 +382,10 @@ namespace WifiAnalyzerPro
             {
                 _correlatedAlerts.Enqueue(alert);
                 _alerts.Add("CorrelatedThreat", alert.MacAddress, alert.Detail);
-                _alertDispatcher?.SendAsync("Korreloitu uhka", alert.MacAddress,
+                _alertDispatcher?.SendAsync(L.T("type_CorrelatedThreat"), alert.MacAddress,
                     alert.Detail, alert.Severity);
                 if (alert.Severity >= 3)
-                    _enforcer.TryBlock(alert.MacAddress, $"Korreloitu uhka: {string.Join("+", alert.Indicators)}");
+                    _enforcer.TryBlock(alert.MacAddress, L.F("block_correlated", string.Join("+", alert.Indicators)));
             };
         }
 
@@ -418,16 +415,17 @@ namespace WifiAnalyzerPro
         {
             string who    = string.IsNullOrEmpty(ti.ProcessName) ? "" : $"{ti.ProcessName} → ";
             string where  = string.IsNullOrEmpty(ti.ServerName)  ? ti.Domain : $"{ti.ServerName} ({ti.Domain})";
-            string level  = ti.Level == ThreatLevel.Malicious ? "haitallinen" : ti.IsLowRisk ? "matala riski" : "epäilyttävä";
+            string level  = ti.Level == ThreatLevel.Malicious ? L.T("ti_level_malicious")
+                          : L.T(ti.IsLowRisk ? "ti_level_low" : "ti_level_suspicious");
             var    why    = new List<string>();
             if (ti.AbuseScore  > 0) why.Add($"AbuseIPDB {ti.AbuseScore} %");
             if (ti.VtMalicious > 0) why.Add($"VirusTotal {ti.VtMalicious}/{ti.VtTotal}");
             if (ti.PulseCount  > 0) why.Add($"OTX {ti.PulseCount}");
-            if (ti.IsTor)           why.Add("Tor-verkko");
+            if (ti.IsTor)           why.Add(L.T("ti_tor"));
             string owner = $"{ti.Org ?? ti.BgpAsnName}{(string.IsNullOrEmpty(ti.Country) ? "" : $" [{ti.Country}]")}".Trim();
             if (owner.Length > 0)   why.Add(owner);
-            if (ti.IsLowRisk)       why.Add("suuren pilvipalvelun yhteiskäyttöinen osoite");
-            if (ti.Hops?.Count > 0) why.Add($"{ti.Hops.Count} hyppyä");
+            if (ti.IsLowRisk)       why.Add(L.T("ti_shared"));
+            if (ti.Hops?.Count > 0) why.Add(L.F("ti_hops", ti.Hops.Count));
             return $"{who}{where} — {level}: {string.Join(" · ", why)}";
         }
 
@@ -445,13 +443,12 @@ namespace WifiAnalyzerPro
         public void ProcessDeauthAlerts()
         {
             var storms = _deauthTracker.DrainAlerts();
-            foreach (var (bssid, msg, isBroadcast) in storms)
+            foreach (var (bssid, msg, isBroadcast, confidence) in storms)
             {
                 string type = isBroadcast ? "DeauthBroadcast" : "DeauthStorm";
                 // Broadcast ja PMF-varmennettu = kriittisin
-                int sev = isBroadcast || msg.Contains("VARMENNETTU") ? 3 :
-                          msg.Contains("TODENN") ? 2 : 1;
-                _alerts.Add(type, bssid, msg, severity: sev);
+                int sev = isBroadcast ? 3 : confidence;
+                _alerts.Add(type, bssid, msg, severity: sev, details: new AlertDetails(confidence));
                 _alertDispatcher?.SendAsync(type, bssid, msg, sev);
                 // Ei estoa: deauth-kehyksen lähettäjä on väärennetty, joten osoite kuuluu
                 // hyökkäyksen kohteelle eli yleensä omalle tukiasemalle.
@@ -487,7 +484,7 @@ namespace WifiAnalyzerPro
             if (r == null || string.IsNullOrEmpty(r.MacAddress)) return;
 
             _alerts.Add(r.AlertCategory ?? "Custom", r.MacAddress, r.Detail, severity: Math.Clamp(r.Severity, 1, 3));
-            _alertDispatcher?.SendAsync(r.DetectorName ?? "Detektori",
+            _alertDispatcher?.SendAsync(r.DetectorName ?? L.T("title_detector"),
                 r.MacAddress, r.Detail, r.Severity);
 
             // Syötä korrelaattorille jos indikaattori annettu
@@ -506,7 +503,7 @@ namespace WifiAnalyzerPro
             foreach (var ea in eapolAlerts)
             {
                 _alerts.Add("EapolAttack", ea.ClientMac, ea.Detail);
-                _alertDispatcher?.SendAsync("PMKID-keräily",
+                _alertDispatcher?.SendAsync(L.T("title_pmkid"),
                     ea.ClientMac, ea.Detail, 2);
                 AppLogger.Log($"[EAPOL] {ea.Detail}");
                 _correlator.AddIndicator(ea.ClientMac, ThreatIndicator.EapolAttack, _oui.Lookup(ea.ClientMac));
@@ -555,8 +552,7 @@ namespace WifiAnalyzerPro
                     ChangesPerMin = s.ChangesPerMin,
                     SeenSsids     = _ssidTracker.GetHistory(s.Bssid)
                                        .Select(e => e.NewSsid).Distinct().ToList(),
-                    Detail        = $"BSSID {s.Bssid}: {s.ChangesPerMin} vaihtoa/min " +
-                                    $"(nykyinen SSID: '{s.CurrentSsid}')"
+                    Detail        = L.F("ssid_change_detail", s.Bssid, s.ChangesPerMin, s.CurrentSsid)
                 }).ToList();
         }
 

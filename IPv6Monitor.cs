@@ -185,8 +185,7 @@ namespace WifiAnalyzerPro
                         SrcMac  = srcMac,
                         SrcIp6  = srcIp6,
                         IsRogue = true,
-                        Detail  = $"Rogue Router Advertisement: {srcMac} ({srcIp6}) " +
-                                  "lähettää RA — tuntematon reititin, mahdollinen MitM"
+                        Detail  = L.F("msg_rogue_ra", srcMac, srcIp6)
                     };
                     AppLogger.Log($"[IPv6] {alert.Detail}");
                     RogueRaDetected?.Invoke(alert);
@@ -262,9 +261,7 @@ namespace WifiAnalyzerPro
                 ServerMac      = srcMac,
                 ServerIp6      = srcIp6,
                 KnownGatewayIp = _knownGatewayIp6,
-                Detail         = $"Rogue DHCPv6: {srcMac} ({srcIp6}) lähettää " +
-                                 $"DHCPv6 {(msgType == 2 ? "Advertise" : "Reply")} — " +
-                                 $"tunnettu GW {_knownGatewayIp6}"
+                Detail         = L.F("msg_rogue_dhcp6", srcMac, srcIp6, msgType == 2 ? "Advertise" : "Reply", _knownGatewayIp6)
             };
             AppLogger.Log($"[IPv6] {a.Detail}");
             RogueDhcp6Detected?.Invoke(a);

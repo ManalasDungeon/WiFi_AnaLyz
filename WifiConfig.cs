@@ -57,6 +57,8 @@ namespace WifiAnalyzerPro
         public bool   EnableLongTermExport       { get; set; } = true;
 
         // ── Nopeusmittaus ─────────────────────────────────────────
+        /// <summary>Dashboardin ja hälytysten kieli: "fi" tai "en".</summary>
+        public string Language                   { get; set; } = L.Default;
         public string SpeedTestUrl               { get; set; } = "http://speedtest.tele2.net/100MB.zip";
 
         // ── Web-dashboard ─────────────────────────────────────────
@@ -312,7 +314,7 @@ namespace WifiAnalyzerPro
             {
                 cfg = JsonSerializer.Deserialize<WifiConfig>(
                     File.ReadAllText(path, System.Text.Encoding.UTF8), JsonRead);
-                if (cfg == null) { error = $"{path}: tiedosto on tyhjä"; return false; }
+                if (cfg == null) { error = $"{path}: {L.T("config_empty")}"; return false; }
 
                 SecretProtector.UnprotectAll(cfg);
                 if (cfg.UnreadableSecrets.Count > 0)
@@ -323,8 +325,7 @@ namespace WifiAnalyzerPro
             }
             catch (JsonException ex)
             {
-                error = $"{path}: JSON-virhe rivillä {(ex.LineNumber ?? 0) + 1} — " +
-                        "tarkista puuttuva pilkku edelliseltä riviltä";
+                error = $"{path}: {L.F("config_json_error", (ex.LineNumber ?? 0) + 1)}";
             }
             catch (Exception ex) { error = $"{path}: {ex.Message}"; }
             return false;
@@ -361,38 +362,39 @@ namespace WifiAnalyzerPro
         public static List<string> Validate(WifiConfig cfg)
         {
             var w = new List<string>();
+            if (!L.IsSupported(cfg.Language))
+                w.Add(L.F("warn_language", cfg.Language));
             if (cfg.MinScanIntervalSeconds < 5)
-                w.Add($"⚠ MinScanIntervalSeconds ({cfg.MinScanIntervalSeconds}) alle 5 s — voi kuormittaa WiFi-adapteria.");
+                w.Add(L.F("warn_scan_interval", cfg.MinScanIntervalSeconds));
             if (cfg.EnableIpReputation && !cfg.EnableThreatIntel)
-                w.Add("⚠ EnableIpReputation ei vaikuta, ellei EnableThreatIntel ole päällä.");
+                w.Add(L.T("warn_iprep_needs_ti"));
             else if (cfg.EnableIpReputation && string.IsNullOrEmpty(cfg.AbuseIpDbApiKey) &&
                      string.IsNullOrEmpty(cfg.OtxApiKey) && string.IsNullOrEmpty(cfg.VirusTotalApiKey))
-                w.Add("⚠ IP-osoitteiden arviointi vaatii AbuseIPDB-, OTX- tai VirusTotal-avaimen.");
+                w.Add(L.T("warn_iprep_needs_key"));
             if (cfg.SaveIntervalSeconds < 5)
-                w.Add($"⚠ SaveIntervalSeconds ({cfg.SaveIntervalSeconds}) alle 5 s — paljon levykirjoituksia.");
+                w.Add(L.F("warn_save_interval", cfg.SaveIntervalSeconds));
             if (cfg.JsonRetentionHours < 1)
-                w.Add($"⚠ JsonRetentionHours ({cfg.JsonRetentionHours}) alle 1 — raportit poistetaan heti.");
+                w.Add(L.F("warn_json_retention", cfg.JsonRetentionHours));
             if (cfg.RssiAlertThreshold > -50)
-                w.Add($"⚠ RssiAlertThreshold ({cfg.RssiAlertThreshold} dBm) yli -50 — hälyttää lähes jatkuvasti.");
+                w.Add(L.F("warn_rssi_high", cfg.RssiAlertThreshold));
             if (cfg.RssiAlertClearThreshold <= cfg.RssiAlertThreshold)
-                w.Add($"⚠ RssiAlertClearThreshold ({cfg.RssiAlertClearThreshold}) pitää olla suurempi kuin " +
-                      $"RssiAlertThreshold ({cfg.RssiAlertThreshold}) jotta hystereesi toimii.");
+                w.Add(L.F("warn_rssi_clear", cfg.RssiAlertClearThreshold, cfg.RssiAlertThreshold));
             if (cfg.AlertCooldownSeconds < 0)
-                w.Add($"⚠ AlertCooldownSeconds ({cfg.AlertCooldownSeconds}) negatiivinen.");
+                w.Add(L.F("warn_cooldown", cfg.AlertCooldownSeconds));
             if (!string.IsNullOrWhiteSpace(cfg.SaveDirectory) && cfg.SaveDirectory != "." &&
                 !Directory.Exists(cfg.SaveDirectory))
-                w.Add($"⚠ SaveDirectory '{cfg.SaveDirectory}' ei ole olemassa — luodaan automaattisesti.");
+                w.Add(L.F("warn_save_dir", cfg.SaveDirectory));
             if (cfg.MaxConsoleRows < 5 || cfg.MaxConsoleRows > 50)
-                w.Add($"⚠ MaxConsoleRows ({cfg.MaxConsoleRows}) epätavallinen arvo (suositus 10–30).");
+                w.Add(L.F("warn_console_rows", cfg.MaxConsoleRows));
             if (cfg.ScanTimeoutSeconds < 3)
-                w.Add($"⚠ ScanTimeoutSeconds ({cfg.ScanTimeoutSeconds}) alle 3 s.");
+                w.Add(L.F("warn_scan_timeout", cfg.ScanTimeoutSeconds));
             if (!Uri.TryCreate(cfg.SpeedTestUrl, UriKind.Absolute, out _))
-                w.Add($"⚠ SpeedTestUrl '{cfg.SpeedTestUrl}' ei ole kelvollinen URL.");
+                w.Add(L.F("warn_speed_url", cfg.SpeedTestUrl));
             if (cfg.MaxHistoryPoints < 20 || cfg.MaxHistoryPoints > 1000)
-                w.Add($"⚠ MaxHistoryPoints ({cfg.MaxHistoryPoints}) suositus 60–360.");
+                w.Add(L.F("warn_history_points", cfg.MaxHistoryPoints));
             if (!string.IsNullOrWhiteSpace(cfg.AlertWebhookUrl) &&
                 !Uri.TryCreate(cfg.AlertWebhookUrl, UriKind.Absolute, out _))
-                w.Add("⚠ AlertWebhookUrl ei ole kelvollinen URL.");
+                w.Add(L.T("warn_webhook_url"));
             return w;
         }
     }

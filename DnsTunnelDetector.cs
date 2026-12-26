@@ -144,9 +144,8 @@ namespace WifiAnalyzerPro
                 UniquenessRatio = Math.Round(uniqueness, 2),
                 QueryCount     = total,
                 TunnelTool     = tool,
-                Detail         = $"DNS-tunneli: {apex} entropy={avgEntropy:F2} " +
-                                 $"avglen={avgLabelLen:F0} unique={uniqueness:P0} " +
-                                 $"({total} kyselyä{(tool != null ? $", työkalu: {tool}" : "")})"
+                Detail         = L.F("msg_dns_tunnel", apex, avgEntropy, avgLabelLen, uniqueness, total,
+                                     tool != null ? L.F("dns_tunnel_tool", tool) : "")
             };
 
             AppLogger.Log($"[DnsTunnel] {alert.Detail} — {srcMac}");

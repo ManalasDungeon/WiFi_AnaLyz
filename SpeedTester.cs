@@ -55,7 +55,7 @@ namespace WifiAnalyzerPro
                         Interlocked.Add(ref streamed, read);
                         fileBytes += read;
                     }
-                    if (fileBytes == 0) throw new HttpRequestException("palvelin palautti tyhjän tiedoston");
+                    if (fileBytes == 0) throw new HttpRequestException(L.T("speed_empty_file"));
                 }
             }
 
@@ -79,9 +79,9 @@ namespace WifiAnalyzerPro
                 {
                     mbps  = 0;
                     error = downloads.Select(d => d.Exception?.GetBaseException().Message).FirstOrDefault(m => m != null)
-                            ?? "lataus keskeytyi";
+                            ?? L.T("speed_interrupted");
                 }
-                else if (mbps <= 0) error = "palvelin ei lähettänyt dataa";
+                else if (mbps <= 0) error = L.T("speed_no_data");
             }
             finally
             {
