@@ -135,9 +135,8 @@ namespace WifiAnalyzerPro
                 CoV          = Math.Round(cov, 3),
                 SampleCount  = filtered.Length,
                 MatchesKnownInterval = knownInterval,
-                Detail       = $"Säännöllinen liikenne: {domain} väli {mean:F0} s " +
-                               $"(CoV={cov:F3}, n={filtered.Length}" +
-                               (knownInterval ? ", tunnettu C2-intervalli" : "") + ")"
+                Detail       = L.F("msg_beaconing", domain, mean, cov, filtered.Length,
+                                   knownInterval ? L.T("beaconing_known") : "")
             };
 
             AppLogger.Log($"[Beacon] {alert.Detail} — {srcMac}");

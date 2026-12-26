@@ -97,12 +97,18 @@ namespace WifiAnalyzerPro
         public List<AlertEntry>                      Alerts        { get; set; }
     }
 
+    /// <param name="Confidence">1 = epäilty, 2 = todennäköinen, 3 = varmennettu.</param>
+    public sealed record AlertDetails(int Confidence, string Ssid = "", string Reason = "");
+
     public class AlertEntry
     {
         public DateTime Time    { get; set; }
         public string   Type    { get; set; }
         public string   Bssid   { get; set; }
         public int      Severity { get; set; }
+        /// <summary>Tulkitut tiedot. Viestin tekstistä ei päätellä mitään, koska se riippuu kielestä.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public AlertDetails Details { get; set; }
         public string   Message { get; set; }
     }
 

@@ -240,7 +240,7 @@ namespace WifiAnalyzerPro
                 double x = curBytes / baselineMean;
                 int score = Math.Min(100, (int)(40 + (x - TrafficSpikeX) * 5));
                 findings.Add(("TRAFFIC_SPIKE",
-                    $"{curBytes/1024} Kt (baseline {baselineMean/1024:F0} Kt × {x:F1})",
+                    L.F("anomaly_spike", curBytes / 1024, baselineMean / 1024, x),
                     score));
             }
 
@@ -254,7 +254,7 @@ namespace WifiAnalyzerPro
                 && s.HourDays[hour] == 1)
             {
                 findings.Add(("NIGHT_ACTIVITY",
-                    $"Aktiivinen {hour:00}:xx — ei koskaan aiemmin tähän aikaan",
+                    L.F("anomaly_night", hour),
                     55));
             }
 
@@ -270,7 +270,7 @@ namespace WifiAnalyzerPro
             {
                 int score = Math.Min(100, 60 + (arpPerMin - ArpSweepPerMinute) * 2);
                 findings.Add(("ARP_SWEEP",
-                    $"{arpPerMin} eri kohdetta/min (kynnys {ArpSweepPerMinute})",
+                    L.F("anomaly_arp", arpPerMin, ArpSweepPerMinute),
                     score));
             }
 
@@ -288,8 +288,7 @@ namespace WifiAnalyzerPro
                 {
                     int score = Math.Min(100, (int)(40 + ratio * 50));
                     findings.Add(("DNS_EXPLOSION",
-                        $"{unknownDns}/{totalDns} DNS-kyselyä tuntemattomiin " +
-                        $"({ratio*100:F0} %, kynnys {DnsUnknownRatio*100:F0} %)",
+                        L.F("anomaly_dns", unknownDns, totalDns, ratio * 100, DnsUnknownRatio * 100),
                         score));
                 }
             }
@@ -299,7 +298,7 @@ namespace WifiAnalyzerPro
             {
                 int score = Math.Min(100, 70 + (int)(curBytes / 10_000_000) * 5);
                 findings.Add(("DATA_EXFIL",
-                    $"{curBytes/1_000_000} Mt siirretty {hour:00}:xx",
+                    L.F("anomaly_exfil", curBytes / 1_000_000, hour),
                     score));
             }
 
@@ -313,7 +312,7 @@ namespace WifiAnalyzerPro
                 Vendor     = s.Vendor ?? "Tuntematon",
                 Rule       = worst.Rule,
                 Detail     = worst.Detail + (findings.Count > 1
-                    ? $" [+{findings.Count-1} muuta signaalia]" : ""),
+                    ? L.F("anomaly_more", findings.Count - 1) : ""),
                 Score      = worst.Score
             };
         }

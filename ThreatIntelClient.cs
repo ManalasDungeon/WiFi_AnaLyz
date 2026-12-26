@@ -148,9 +148,9 @@ namespace WifiAnalyzerPro
         private long _cacheHits       = 0;
         private long _apiCalls        = 0;
         private long _threatsFound    = 0;
-        private volatile string _status = "TI: pois käytöstä";
+        private volatile Func<string> _status = () => L.T("ti_off");
 
-        public string Status => _status;
+        public string Status => _status();
 
         // ── Whitelist — ei koskaan katsota API:sta ────────────────
         // Nämä tunnistetaan jo DpiAnalyzer.ServiceRules:ssa,
@@ -215,11 +215,10 @@ namespace WifiAnalyzerPro
             if (_ipReputation)                        active.Add("RIPEstat");
             if (_tracerouteEnabled)                   active.Add("Traceroute");
 
-            _status = _enabled
-                ? $"TI: aktiivinen — {string.Join(", ", active)} · IP-osoitteet: {(_ipReputation ? "kyllä" : "ei")}"
-                : cfg.EnableThreatIntel
-                    ? "TI: pois käytöstä (aseta vähintään yksi API-avain)"
-                    : "TI: pois käytöstä (EnableThreatIntel=false)";
+            string sources = string.Join(", ", active);
+            string key = _enabled             ? (_ipReputation ? "ti_active_ip" : "ti_active")
+                       : cfg.EnableThreatIntel ? "ti_off_no_key" : "ti_off_config";
+            _status = () => L.F(key, sources);
         }
 
         // ── Julkinen API ──────────────────────────────────────────
@@ -336,7 +335,7 @@ namespace WifiAnalyzerPro
 
             if (!await AcquireRateSlot(isIp).ConfigureAwait(false)) return null;
             Interlocked.Increment(ref _apiCalls);
-            _status = $"TI: {_totalQueries} kyselyä, {_threatsFound} uhkaa, {_apiCalls} API-kutsua";
+            _status = () => L.F("ti_counts", _totalQueries, _threatsFound, _apiCalls);
 
             var tasks = new List<Task<ThreatIntelResult>>();
             if (useVt)                          tasks.Add(LookupVirusTotalAsync(indicator, isIp));

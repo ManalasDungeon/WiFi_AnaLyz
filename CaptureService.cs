@@ -66,7 +66,8 @@ namespace WifiAnalyzerPro
         /// <summary>1 = Ethernet, 127 = 802.11 + radiotap. Voimassa Start-kutsun jälkeen.</summary>
         public int CaptureLinkType { get; private set; } = 1;
         public bool   IsCapturing   => _running && !_stoppedByDevice;
-        public string CaptureStatus { get; private set; } = "ei käynnistetty";
+        public string CaptureStatus => _status();
+        private volatile Func<string> _status = () => L.T("capture_not_started");
 
         public void Start()
         {
@@ -108,9 +109,9 @@ namespace WifiAnalyzerPro
                     }
                     if (packets < _packetBaseline || _packetBaseline < 0) _packetBaseline = packets; // laskuri nollautui
                     if (now - last < SilenceMs || packets - _packetBaseline < MissedPackets) return;
-                    reason = "paketteja ei tule, vaikka verkkokortti toimii";
+                    reason = L.T("capture_silent");
                 }
-                else reason = _running ? "verkkokortti poistui tai sammui" : _lastError;
+                else reason = _running ? L.T("capture_removed") : _lastError;
 
                 if (_everReceived && _outageSince == null) _outageSince = DateTime.Now.AddMilliseconds(last - now);
                 if (now < _nextAttemptMs) return;
@@ -161,8 +162,8 @@ namespace WifiAnalyzerPro
                 // Tukiasemien skannaus toimii ilman Npcapiakin, joten ohjelma jatkaa.
                 CloseDevice();
                 string error = ex.Message.Split('\n')[0].Trim();
-                CaptureStatus = _everReceived ? $"katkennut, yritetään uudelleen: {error}"
-                                              : $"ei käytössä (onko Npcap asennettu?): {error}";
+                string key   = _everReceived ? "capture_lost_retry" : "capture_unavailable";
+                _status = () => L.F(key, error);
                 if (error != _lastError) AppLogger.Log($"[Kaappaus] {CaptureStatus}");
                 _lastError = error;
                 return false;
@@ -214,7 +215,7 @@ namespace WifiAnalyzerPro
         private void OpenCaptureDevice()
         {
             _device = _selectDevice()
-                ?? throw new InvalidOperationException("sopivaa verkkokorttia ei löytynyt");
+                ?? throw new InvalidOperationException(L.T("capture_no_adapter"));
 
             bool monitor = false;
             if (_cfg.EnableMonitorMode)
@@ -237,8 +238,8 @@ namespace WifiAnalyzerPro
 
             CaptureLinkType = (int)_device.LinkType;
             if (_pcapRecorder != null) _pcapRecorder.LinkType = CaptureLinkType;
-            CaptureStatus = $"{_device.Description} (linkkityyppi {CaptureLinkType}" +
-                            $"{(monitor ? ", monitor-tila" : "")})";
+            string name = _device.Description; int link = CaptureLinkType;
+            _status = () => L.F("capture_open", name, link, monitor ? L.T("capture_monitor") : "");
             AppLogger.Log($"[Engine] Kaappaus: {CaptureStatus}");
         }
 
@@ -250,7 +251,7 @@ namespace WifiAnalyzerPro
         {
             // Uusi luettelo joka kerta: valmiiksi haettu ei huomaa irrotettua tai lisättyä sovitinta
             var devices = CaptureDeviceList.New();
-            if (devices.Count < 1) throw new InvalidOperationException("Npcap-laitteita ei löytynyt");
+            if (devices.Count < 1) throw new InvalidOperationException(L.T("capture_no_npcap"));
             try
             {
                 var wlanIds = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()

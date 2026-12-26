@@ -64,6 +64,7 @@ namespace WifiAnalyzerPro
 
         public WifiAnalyzerEngine(WifiConfig cfg)
         {
+            L.SetLanguage(cfg.Language);
             string saveDir = string.IsNullOrWhiteSpace(cfg.SaveDirectory) ? "." : cfg.SaveDirectory;
 
             _alerts          = new AlertManager(cfg);
@@ -96,9 +97,9 @@ namespace WifiAnalyzerPro
             _alerts.Added          += SaveToHistory;
             _capture.StateChanged  += () => CaptureStateChanged?.Invoke();
             _capture.Lost          += (reason, last) => _alerts.Add("CaptureLost", "-",
-                $"Pakettivalvonta on poikki: {reason}. Viimeisin paketti klo {last:HH:mm:ss}. Yritetään uudelleen.");
+                L.F("msg_capture_lost", reason, last));
             _capture.Restored      += last => _alerts.Add("CaptureRestored", "-",
-                $"Pakettivalvonta toimii taas. Liikennettä ei valvottu klo {last:HH:mm:ss}–{DateTime.Now:HH:mm:ss}.");
+                L.F("msg_capture_restored", last, DateTime.Now));
 
             if (cfg.EnableLongTermExport)
                 try { _lteExporter = new LongTermExporter(cfg.SaveDirectory); }
@@ -129,6 +130,7 @@ namespace WifiAnalyzerPro
         public void ApplyConfig(WifiConfig newCfg)
         {
             if (newCfg == null) return;
+            L.SetLanguage(newCfg.Language);
             _services.Config = newCfg;
             _scan.ApplyConfig(newCfg);
             _apTracker.ApplyConfig(newCfg);
@@ -341,10 +343,9 @@ namespace WifiAnalyzerPro
             // Uudet portit → hälytys
             if (result.NewPorts.Any())
             {
-                string msg = $"Uudet portit: {result.MacAddress} " +
-                             $"({PortScanner.FormatPorts(result.NewPorts)})";
+                string msg = L.F("msg_new_ports", result.MacAddress, PortScanner.FormatPorts(result.NewPorts));
                 _alerts.Add("NewPort", result.MacAddress, msg);
-                _alertDispatcher?.SendAsync("Uusi portti", result.MacAddress, msg, 2);
+                _alertDispatcher?.SendAsync(L.T("type_NewPort"), result.MacAddress, msg, 2);
                 AppLogger.Log($"[PortScan] {msg}");
             }
         }
@@ -430,6 +431,8 @@ namespace WifiAnalyzerPro
                 Speed             = speed,
                 BestChannel       = BestChannel2G,
                 ScanStatus        = GetScanStatusLine(false),
+                ScanOutcome       = _scan.Outcome,
+                Language          = L.Language,
                 IsScanRunning     = IsScanRunning,
                 RecentAlerts      = allAlerts.TakeLast(15).ToList(),
                 ActiveAttackLevel = attackLevel,

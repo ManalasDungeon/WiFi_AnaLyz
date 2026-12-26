@@ -297,7 +297,7 @@ namespace WifiAnalyzerPro
                 {
                     AppLogger.Log($"[Web] 401 {path} {ctx.Request.RemoteEndPoint}");
                     ctx.Response.Headers["WWW-Authenticate"] = "Bearer realm=\"WifiAnalyzerPro\"";
-                    SendJson(ctx, "{\"error\":\"Avaa dashboard osoitteella /?token=<DashboardToken>\"}", 401);
+                    SendJson(ctx, ErrorJson("api_open_with_token"), 401);
                     return;
                 }
 
@@ -307,7 +307,7 @@ namespace WifiAnalyzerPro
                         ctx.Request.Headers["Origin"], ctx.Request.UserHostName, ctx.Request.ContentType))
                 {
                     AppLogger.Log($"[Web] Estetty POST {path}, Origin={ctx.Request.Headers["Origin"]}");
-                    SendJson(ctx, "{\"error\":\"Pyyntö toiselta sivustolta estetty\"}", 403);
+                    SendJson(ctx, ErrorJson("api_foreign_origin"), 403);
                     return;
                 }
 
@@ -461,7 +461,7 @@ namespace WifiAnalyzerPro
                 if (string.IsNullOrWhiteSpace(body))
                 {
                     ctx.Response.StatusCode = 400;
-                    WriteJson(ctx, "{\"error\":\"Tyhjä pyyntö\"}");
+                    WriteJson(ctx, ErrorJson("api_empty_request"));
                     return;
                 }
 
@@ -478,7 +478,7 @@ namespace WifiAnalyzerPro
 
                 {
 
-                    SendJson(ctx, JsonSerializer.Serialize(new { error = "Asetustiedosto on viallinen, korjaa se ensin. " + loadError }), 409);
+                    SendJson(ctx, ErrorJson("api_config_broken", loadError), 409);
 
                     return;
 
@@ -493,7 +493,7 @@ namespace WifiAnalyzerPro
                 if (patch == null)
                 {
                     ctx.Response.StatusCode = 400;
-                    WriteJson(ctx, "{\"error\":\"JSON-parsinta epäonnistui\"}");
+                    WriteJson(ctx, ErrorJson("api_json_failed"));
                     return;
                 }
 
@@ -521,6 +521,7 @@ namespace WifiAnalyzerPro
                 if (patch.SmtpTo != null)         current.SmtpTo   = patch.SmtpTo;
                 if (patch.EnableThreatIntel.HasValue)
                     current.EnableThreatIntel = patch.EnableThreatIntel.Value;
+                if (L.IsSupported(patch.Language)) current.Language = patch.Language.ToLowerInvariant();
                 if (patch.EnableIpReputation.HasValue)
                     current.EnableIpReputation = patch.EnableIpReputation.Value;
                 if (!string.IsNullOrEmpty(patch.OtxApiKey) && patch.OtxApiKey != "***")
@@ -576,6 +577,7 @@ namespace WifiAnalyzerPro
             public string  SmtpTo                  { get; set; }
             public bool?   EnableThreatIntel       { get; set; }
             public bool?   EnableIpReputation       { get; set; }
+            public string  Language                 { get; set; }
             public string  OtxApiKey               { get; set; }
             public string  AbuseIpDbApiKey         { get; set; }
             public double? ChannelRecommendationThreshold { get; set; }
@@ -726,7 +728,7 @@ namespace WifiAnalyzerPro
 
                 if (!NetworkInfo.IsPrivateIpv4(ip))
                 {
-                    SendJson(ctx, JsonSerializer.Serialize(new { error = "Anna lähiverkon IPv4-osoite" }), 400);
+                    SendJson(ctx, ErrorJson("api_lan_ip"), 400);
                     return;
                 }
 
@@ -734,7 +736,7 @@ namespace WifiAnalyzerPro
                 if (OnScanDevice != null)
                     _ = OnScanDevice(ip, mac);
 
-                SendJson(ctx, JsonSerializer.Serialize(new { status = "ok", ip, message = "Porttiskannaus käynnistetty" }));
+                SendJson(ctx, JsonSerializer.Serialize(new { status = "ok", ip, message = L.T("api_port_scan_started") }));
             }
             catch (Exception ex)
             {
@@ -791,7 +793,7 @@ namespace WifiAnalyzerPro
                 if (req != null) return req;
             }
             catch (JsonException) { }
-            SendJson(ctx, "{\"error\":\"Virheellinen pyyntö\"}", 400);
+            SendJson(ctx, ErrorJson("api_bad_request"), 400);
             return null;
         }
 
@@ -800,7 +802,7 @@ namespace WifiAnalyzerPro
             if (ctx.Request.HttpMethod != "POST")
             { ctx.Response.StatusCode = 405; ctx.Response.Close(); return; }
             bool started = OnSpeedTest?.Invoke() == true;
-            SendJson(ctx, started ? "{\"status\":\"started\"}" : "{\"error\":\"Mittaus on jo käynnissä\"}", started ? 200 : 409);
+            SendJson(ctx, started ? "{\"status\":\"started\"}" : ErrorJson("api_speed_busy"), started ? 200 : 409);
         }
 
         private void HandleRename(HttpListenerContext ctx)
@@ -808,7 +810,7 @@ namespace WifiAnalyzerPro
             var req = ReadPost(ctx);
             if (req == null) return;
             bool ok = OnRenameDevice?.Invoke(req.GetValueOrDefault("mac"), req.GetValueOrDefault("name")) == true;
-            SendJson(ctx, ok ? "{\"status\":\"ok\"}" : "{\"error\":\"Laitetta ei löydy\"}", ok ? 200 : 404);
+            SendJson(ctx, ok ? "{\"status\":\"ok\"}" : ErrorJson("api_device_missing"), ok ? 200 : 404);
         }
 
         private void HandleHistory(HttpListenerContext ctx)
@@ -826,9 +828,12 @@ namespace WifiAnalyzerPro
             if (req == null) return;
             if      (long.TryParse(req.GetValueOrDefault("id"),   out long id))   OnResolveIncident?.Invoke(id);
             else if (long.TryParse(req.GetValueOrDefault("upTo"), out long upTo)) OnResolveIncidentsUpTo?.Invoke(upTo);
-            else { SendJson(ctx, "{\"error\":\"id tai upTo puuttuu\"}", 400); return; }
+            else { SendJson(ctx, ErrorJson("api_id_missing"), 400); return; }
             SendJson(ctx, "{\"status\":\"ok\"}");
         }
+
+        private static string ErrorJson(string textKey, params object[] args)
+            => JsonSerializer.Serialize(new { error = L.F(textKey, args) });
 
         private void SendJson(HttpListenerContext ctx, string json, int status = 200)
         {
@@ -857,11 +862,11 @@ namespace WifiAnalyzerPro
 
                 if (OnStartPcap?.Invoke(reason) == true)
                 {
-                    SendJson(ctx, JsonSerializer.Serialize(new { status = "ok", message = $"PCAP-nauhoitus käynnistetty ({reason})" }));
+                    SendJson(ctx, JsonSerializer.Serialize(new { status = "ok", message = L.F("api_pcap_started", reason) }));
                 }
                 else
                 {
-                    SendJson(ctx, "{\"error\":\"Nauhoitus ei ole käytössä. Ota Automaattinen PCAP käyttöön asetuksissa ja käynnistä ohjelma uudelleen.\"}", 503);
+                    SendJson(ctx, ErrorJson("api_pcap_off"), 503);
                 }
             }
             catch (Exception ex)
@@ -932,6 +937,8 @@ namespace WifiAnalyzerPro
         public SpeedSample               Speed         { get; set; }
         public string                    BestChannel   { get; set; }
         public string                    ScanStatus    { get; set; }
+        public string                    ScanOutcome   { get; set; }
+        public string                    Language      { get; set; }
         public bool                      IsScanRunning { get; set; }
         public List<AlertEntry>          RecentAlerts  { get; set; }
 

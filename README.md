@@ -127,6 +127,9 @@ The app creates `wifi_config.json` automatically on first run. Changes take effe
 
 ```jsonc
 {
+  // Dashboard and alert language: "fi" or "en"
+  "Language": "fi",
+
   // Scanning
   "MinScanIntervalSeconds": 12,
   "StaleApMinutes": 5,
@@ -162,6 +165,12 @@ The app creates `wifi_config.json` automatically on first run. Changes take effe
   "OPNsenseUrl": ""
 }
 ```
+
+### Language
+
+Use the **English / Suomi** button in the dashboard header, or set `"Language"` to `"en"` or `"fi"`. Alerts already in the history keep the language they were created in. The console view, logs and the compliance report are in Finnish only.
+
+The texts are in `Resources/Strings.resx` (Finnish) and `Resources/Strings.en.resx` (English). To add a language, add `Strings.<code>.resx` and the code to `L.Supported` in `L.cs`. The tests check that every language has the same keys.
 
 ### Keys and passwords
 

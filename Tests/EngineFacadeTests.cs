@@ -231,28 +231,42 @@ namespace WifiAnalyzerPro.Tests
     public class ThreatSummaryTests
     {
         private static readonly DateTime Now = new(2026, 1, 1, 12, 0, 0);
-        private static AlertEntry Alert(string type, string msg, int minutesAgo)
-            => new() { Type = type, Bssid = "02:00:00:00:00:66", Message = msg, Time = Now.AddMinutes(-minutesAgo) };
+        private static AlertEntry Alert(string type, int minutesAgo, AlertDetails? details, string msg = "teksti")
+            => new() { Type = type, Bssid = "02:00:00:00:00:66", Message = msg, Time = Now.AddMinutes(-minutesAgo), Details = details };
 
         [Theory]
-        [InlineData("DeauthBroadcast", "VARMENNETTU hyökkäys", 1, 3)]
-        [InlineData("DeauthStorm", "TODENNÄKÖINEN hyökkäys", 1, 2)]
-        [InlineData("DeauthStorm", "paljon kehyksiä", 1, 1)]
-        [InlineData("DeauthStorm", "VARMENNETTU hyökkäys", 6, 0)]
-        [InlineData("NewAP", "VARMENNETTU", 1, 0)]
-        public void AttackLevel(string type, string msg, int minutesAgo, int expected)
-            => Assert.Equal(expected, ThreatSummary.AttackLevel(new List<AlertEntry> { Alert(type, msg, minutesAgo) }, Now).Level);
+        [InlineData("DeauthBroadcast", 3, 1, 3)]
+        [InlineData("DeauthStorm", 2, 1, 2)]
+        [InlineData("DeauthStorm", 1, 1, 1)]
+        [InlineData("DeauthStorm", 3, 6, 0)]
+        [InlineData("NewAP", 3, 1, 0)]
+        public void AttackLevel(string type, int confidence, int minutesAgo, int expected)
+            => Assert.Equal(expected, ThreatSummary.AttackLevel(
+                new List<AlertEntry> { Alert(type, minutesAgo, new AlertDetails(confidence)) }, Now).Level);
 
         [Fact]
-        public void EvilTwin_IsParsedFromMessage()
+        public void AttackLevel_UsesMostCertainAlert_AndWorksWithoutDetails()
+        {
+            var alerts = new List<AlertEntry>
+            {
+                Alert("DeauthStorm", 1, new AlertDetails(1), "epäilty"),
+                Alert("DeauthBroadcast", 3, new AlertDetails(3), "varma")
+            };
+            Assert.Equal((3, "varma"), ThreatSummary.AttackLevel(alerts, Now));
+            Assert.Equal(1, ThreatSummary.AttackLevel(new List<AlertEntry> { Alert("DeauthStorm", 1, null) }, Now).Level);
+        }
+
+        [Fact]
+        public void EvilTwin_UsesAlertDetails()
         {
             var t = Assert.Single(ThreatSummary.EvilTwins(new List<AlertEntry>
             {
-                Alert("EvilTwin", "Epäilyttävä 'Kotiverkko': heikompi salaus (WPA2 → Open)", 2),
-                Alert("EvilTwin", "Epäilyttävä 'Vanha': eri valmistaja", 11)
+                Alert("EvilTwin", 2, new AlertDetails(2, "Kotiverkko", "heikompi salaus")),
+                Alert("EvilTwin", 11, new AlertDetails(1, "Vanha", "eri valmistaja"))
             }, Now));
             Assert.Equal("Kotiverkko", t.Ssid);
-            Assert.Equal("Heikompi salaus", t.Reason);
+            Assert.Equal("heikompi salaus", t.Reason);
+            Assert.Equal(2, t.ConfidenceLevel);
         }
     }
 

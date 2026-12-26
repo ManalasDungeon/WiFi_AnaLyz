@@ -20,7 +20,7 @@ namespace WifiAnalyzerPro
         private bool _disposed;
 
         public SensorMode Mode   => SensorMode.Radio;
-        public string     Name   => _scanner.Is80211 ? "Radio/WIDS" : "WLAN (oma liikenne)";
+        public string     Name   => _scanner.Is80211 ? "Radio/WIDS" : L.T("sensor_own_wlan");
         public string     Status => _scanner.Status;
         public bool IsRunning    => _started && !_disposed && _scanner.CaptureActive;
 

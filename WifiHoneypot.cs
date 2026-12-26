@@ -143,7 +143,7 @@ namespace WifiAnalyzerPro
                 Kind       = "Deauth",
                 SourceMac  = senderMac,
                 TargetSsid = _softApSsid,
-                Detail     = $"Deauth lähetetty decoy AP:lle ({_softApBssid})",
+                Detail     = L.F("msg_honeypot_deauth", _softApBssid),
                 Confidence = 70   // Keski-korkea: deauth voi olla myös roaming
             }, senderMac);
         }

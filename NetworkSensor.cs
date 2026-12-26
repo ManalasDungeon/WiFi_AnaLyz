@@ -51,11 +51,11 @@ namespace WifiAnalyzerPro
         // ── Tila ──────────────────────────────────────────────────
 
         public SensorMode Mode      => SensorMode.Network;
-        public string     Name      => "Verkkosensori";
-        public string     Status    => _status;
+        public string     Name      => L.T("sensor_network");
+        public string     Status    => _status();
         public bool       IsRunning => _device != null && _running;
 
-        private string _status = "Pysäytetty";
+        private Func<string> _status = () => L.T("stopped");
         private bool   _running;
         private bool   _disposed;
 
@@ -80,7 +80,7 @@ namespace WifiAnalyzerPro
                 var devices = CaptureDeviceList.Instance;
                 if (devices.Count == 0)
                 {
-                    _status = "Ei Npcap-laitteita";
+                    _status = () => L.T("net_no_devices");
                     return;
                 }
 
@@ -88,8 +88,8 @@ namespace WifiAnalyzerPro
                 _device = SelectDevice(devices, _interfaceName);
                 if (_device == null)
                 {
-                    _status = $"Ethernet-adapteria '{_interfaceName}' ei löydy";
-                    AppLogger.Log($"[NetworkSensor] {_status}");
+                    _status = () => L.F("net_not_found", _interfaceName);
+                    AppLogger.Log($"[NetworkSensor] {Status}");
                     AppLogger.Log($"[NetworkSensor] Saatavilla: " +
                         string.Join(", ", devices.Select(d => d.Name)));
                     return;
@@ -100,12 +100,14 @@ namespace WifiAnalyzerPro
                 _device.StartCapture();
 
                 _running = true;
-                _status  = $"Kaappaa: {_device.Description ?? _device.Name}";
-                AppLogger.Log($"[NetworkSensor] Käynnistyi: {_status}");
+                string adapter = _device.Description ?? _device.Name;
+                _status  = () => L.F("net_capturing", adapter);
+                AppLogger.Log($"[NetworkSensor] Käynnistyi: {Status}");
             }
             catch (Exception ex)
             {
-                _status = $"Virhe: {ex.Message}";
+                string error = ex.Message;
+                _status = () => L.F("error_detail", error);
                 AppLogger.Log($"[NetworkSensor] Käynnistysvirhe: {ex.Message}");
             }
         }
@@ -120,7 +122,7 @@ namespace WifiAnalyzerPro
             }
             catch { }
             _device  = null;
-            _status  = "Pysäytetty";
+            _status  = () => L.T("stopped");
             AppLogger.Log("[NetworkSensor] Pysäytetty");
         }
 
@@ -271,7 +273,7 @@ namespace WifiAnalyzerPro
                 ServerIp       = serverIp,
                 OfferedGateway = router ?? "?",
                 KnownGatewayIp = _knownGatewayIp,
-                Detail         = $"[Network] Rogue DHCP: {srcMac} ({serverIp}) tarjoaa GW={router ?? "?"}"
+                Detail         = L.F("msg_rogue_dhcp_net", srcMac, serverIp, router ?? "?")
             });
         }
 
