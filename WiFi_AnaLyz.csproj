@@ -33,6 +33,8 @@
   <ItemGroup>
     <!-- Chart.js 4 (MIT, ks. Assets/chart.LICENSE.md) -->
     <EmbeddedResource Include="Assets\chart.umd.min.js" LogicalName="wifi_chart.js" />
+    <!-- Omana tiedostonaan, jotta CodeQL tarkistaa sen -->
+    <EmbeddedResource Include="Dashboard\dashboard.js" LogicalName="dashboard.js" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="oui.csv">
