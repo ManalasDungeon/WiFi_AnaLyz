@@ -706,7 +706,7 @@ var typeNames={EvilTwin:'{{type_EvilTwin}}',DeauthBroadcast:'{{type_DeauthBroadc
   RogueDhcp:'{{type_RogueDhcp}}',RogueRA:'{{type_RogueRA}}',RogueDHCPv6:'{{type_RogueDHCPv6}}',CorrelatedThreat:'{{type_CorrelatedThreat}}',
   EapolAttack:'{{type_EapolAttack}}',DnsTunnel:'{{type_DnsTunnel}}',Beaconing:'{{type_Beaconing}}',CaptivePortal:'{{type_CaptivePortal}}',
   ThreatIntel:'{{threat_intel}}',ThreatIntelLow:'{{type_ThreatIntelLow}}',NewDevice:'{{type_NewDevice}}',NewAP:'{{type_NewAP}}',NewPort:'{{type_NewPort}}',
-  PortScan:'{{type_PortScan}}',CaptureLost:'{{type_CaptureLost}}',CaptureRestored:'{{type_CaptureRestored}}',JA3Malware:'{{type_JA3Malware}}',WeakSignal:'{{type_WeakSignal}}',DeviceFlood:'{{type_DeviceFlood}}',Roaming:'{{type_Roaming}}',RoamSuggestion:'{{type_RoamSuggestion}}',
+  PortScan:'{{type_PortScan}}',CaptureLost:'{{type_CaptureLost}}',CaptureRestored:'{{type_CaptureRestored}}',JA3Malware:'{{type_JA3Malware}}',WeakSignal:'{{type_WeakSignal}}',DeviceFlood:'{{type_DeviceFlood}}',AddressConflict:'{{type_AddressConflict}}',Roaming:'{{type_Roaming}}',RoamSuggestion:'{{type_RoamSuggestion}}',
   ChannelRecommendation:'{{type_ChannelRecommendation}}',Anomaly_TRAFFIC_SPIKE:'{{type_Anomaly_TRAFFIC_SPIKE}}',Anomaly_NIGHT_ACTIVITY:'{{type_Anomaly_NIGHT_ACTIVITY}}',
   Anomaly_ARP_SWEEP:'{{type_Anomaly_ARP_SWEEP}}',Anomaly_DNS_EXPLOSION:'{{type_Anomaly_DNS_EXPLOSION}}',Anomaly_DATA_EXFIL:'{{type_Anomaly_DATA_EXFIL}}'};
 function typeName(t){return typeNames[t]||t||'';}

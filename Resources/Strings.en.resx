@@ -143,6 +143,7 @@
   <data name="mail_target" xml:space="preserve"><value>Target</value></data>
   <data name="malicious" xml:space="preserve"><value>Malicious</value></data>
   <data name="max_folder_mb" xml:space="preserve"><value>Max folder size (MB)</value></data>
+  <data name="msg_address_conflict" xml:space="preserve"><value>{0} and {1} both use {2}. Often one device on both cable and Wi-Fi, or a duplicate static address.</value></data>
   <data name="msg_arp_conflict" xml:space="preserve"><value>ARP conflict: {0} and {1} both claim {2}</value></data>
   <data name="msg_arp_flood" xml:space="preserve"><value>Gratuitous ARP flood: {0} sent {1} grARPs in 30 s — likely arpspoof/ettercap</value></data>
   <data name="msg_arp_gateway" xml:space="preserve"><value>GATEWAY SPOOFING: {0} real MAC {1} → now {2} — possible MitM! (If you replaced the router, restart the program.)</value></data>
@@ -332,6 +333,7 @@
   <data name="trust" xml:space="preserve"><value>Trust</value></data>
   <data name="trusted" xml:space="preserve"><value>Trusted</value></data>
   <data name="type" xml:space="preserve"><value>Type</value></data>
+  <data name="type_AddressConflict" xml:space="preserve"><value>Two devices, one address</value></data>
   <data name="type_Anomaly_ARP_SWEEP" xml:space="preserve"><value>ARP sweep</value></data>
   <data name="type_Anomaly_DATA_EXFIL" xml:space="preserve"><value>Large transfer at night</value></data>
   <data name="type_Anomaly_DNS_EXPLOSION" xml:space="preserve"><value>DNS flood</value></data>

@@ -18,6 +18,8 @@ namespace WifiAnalyzerPro
         public string   OriginalMac   { get; set; }   // oikea MAC tälle IP:lle
         public string   SpoofedMac    { get; set; }   // hyökkääjän MAC
         public bool     IsGatewaySpoofing { get; set; }
+        /// <summary>Kaksi laitetta käyttää samaa osoitetta, joka ei ole yhdyskäytävän. Usein vika, ei hyökkäys.</summary>
+        public bool     IsAddressConflict => !IsGatewaySpoofing && OriginalMac != null;
         public string   Detail        { get; set; }
     }
 
@@ -98,11 +100,27 @@ namespace WifiAnalyzerPro
             Prune();
             try
             {
-                var mappings = ReadArpCache();
-                foreach (var (ip, mac) in mappings)
-                    CheckMapping(ip, mac);
+                RecordCache(ReadArpCache());
             }
             catch (Exception ex) { AppLogger.Log($"[ARP] Cache poll: {ex.Message}"); }
+        }
+
+        private Dictionary<string, string> _lastCache = new();
+
+        /// <summary>
+        /// Windowsin välimuisti päivittyy viiveellä, joten sen vanha rivi ei todista, että laite yhä käyttää
+        /// osoitetta. Rivi huomioidaan vain, kun se muuttuu. Yhdyskäytävä tarkistetaan aina.
+        /// </summary>
+        internal void RecordCache(List<(string Ip, string Mac)> mappings)
+        {
+            var current = new Dictionary<string, string>();
+            foreach (var (ip, mac) in mappings)
+            {
+                current[ip] = mac;
+                if (ip == _gatewayIp || !_lastCache.TryGetValue(ip, out string previous) || previous != mac)
+                    CheckMapping(ip, mac);
+            }
+            _lastCache = current;
         }
 
         /// <summary>
