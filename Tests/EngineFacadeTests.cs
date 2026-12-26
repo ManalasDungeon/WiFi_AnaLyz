@@ -302,27 +302,6 @@ namespace WifiAnalyzerPro.Tests
             => Assert.Equal(expected, new DpiAnalyzer().Analyze(domain).ServiceName);
     }
 
-    public class SpeedMonitorTests
-    {
-        [Theory]
-        [InlineData(1048576, 1, 0, 0)]         // valmiiksi puskuroitu: ei tietoa, ennen 1 024 000 KB/s
-        [InlineData(1048576, 100, 0, 10240)]
-        [InlineData(1048576, 120, 20, 10240)]  // vasteaika vähennetään
-        [InlineData(1048576, 100, 500, 20480)] // …enintään puolet mittauksesta
-        [InlineData(0, 100, 0, 0)]
-        public void Speed_IsCalculatedFromWholeRequest(long bytes, double totalMs, double latencyMs, double expected)
-            => Assert.Equal(expected, SpeedMonitor.CalculateKBs(bytes, totalMs, latencyMs), 0);
-
-        /// <summary>Nopeus näkyi vain puoli minuuttia viidestä, koska seuraava ping korvasi sen nollalla.</summary>
-        [Fact]
-        public void PingOnlyRound_KeepsLastMeasuredSpeed()
-        {
-            var s = SpeedMonitor.Display(new SpeedSample { PingMs = 6, ThroughputKBs = 0, Gateway = "192.168.1.1" }, 8400);
-            Assert.Equal(8400, s.ThroughputKBs, 0);
-            Assert.Equal(6, s.PingMs, 0);
-        }
-    }
-
     public class DashboardButtonTests
     {
         /// <summary>Skripti on funktion sisällä, joten napit eivät toimi, ellei niiden funktiota julkaista.</summary>

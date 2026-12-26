@@ -271,8 +271,8 @@ namespace WifiAnalyzerPro
             sb.AppendLine("  <div class='stat'><div class='stat-n success' id='s-wpa3'>0</div><div class='stat-l'>WPA3</div></div>");
             sb.AppendLine("  <div class='stat'><div class='stat-n error' id='s-open'>0</div><div class='stat-l'>Avoimet</div></div>");
             sb.AppendLine("  <div class='stat'><div class='stat-n warn' id='s-alerts'>0</div><div class='stat-l'>H&auml;lytykset</div></div>");
-            sb.AppendLine("  <div class='stat'><div class='stat-n' id='s-ping'>&mdash;</div><div class='stat-l'>Ping ms</div></div>");
-            sb.AppendLine("  <div class='stat'><div class='stat-n accent' id='s-dl'>&mdash;</div><div class='stat-l'>Lataus Mbit/s</div></div>");
+            sb.AppendLine("  <div class='stat'><div class='stat-n' id='s-ping'>&mdash;</div><div class='stat-l'>Ping reitittimeen ms</div></div>");
+            sb.AppendLine("  <div class='stat'><div class='stat-n accent' id='s-dl'>&mdash;</div><div class='stat-l'>Lataus Mbit/s <button class='dev-btn scan' id='speed-btn' onclick='runSpeedTest()'>Mittaa</button></div></div>");
             sb.AppendLine("</section>");
 
             // ── Laiterekisteri-paneeli ────────────────────────────────────
@@ -1076,6 +1076,10 @@ function updateSpeed(sp){
   if(!sp)return;
   ge('s-ping').textContent=sp.PingMs<0?'\u2014':Math.round(sp.PingMs)+'';
   ge('s-dl').textContent=sp.ThroughputKBs>0?(function(m){return m<10?m.toFixed(1).replace('.',','):Math.round(m)+'';})(sp.ThroughputKBs*8192/1e6):'\u2014';
+  var sb=ge('speed-btn'),dl=ge('s-dl');
+  sb.disabled=!!sp.IsTesting;sb.textContent=sp.IsTesting?'Mitataan\u2026':'Mittaa';
+  dl.title=sp.TestError?'Mittaus ep\u00e4onnistui: '+sp.TestError:sp.TestedAt?'Mitattu '+new Date(sp.TestedAt).toLocaleString('fi-FI')+', dataa kului '+Math.round(sp.TestMegabytes)+' Mt':'Ei viel\u00e4 mitattu';
+  if(sp.TestError&&sp.TestedAt!==speedErr){speedErr=sp.TestedAt;alert('Nopeusmittaus ep\u00e4onnistui: '+sp.TestError);}
   ge('s-ping').style.color=sp.PingMs>100?'var(--warn)':sp.PingMs>30?'var(--accent)':'var(--success)';
 }
 
@@ -1371,6 +1375,15 @@ function closeSettings(){
 }
 
 // ── Laiterekisteri ─────────────────────────────────────────
+var speedAsked=false,speedErr=null;
+function runSpeedTest(){
+  if(!speedAsked&&!confirm('Mittaus kest\u00e4\u00e4 noin 6 sekuntia ja k\u00e4ytt\u00e4\u00e4 nopealla yhteydell\u00e4 satoja megatavuja dataa. Aloitetaanko?'))return;
+  speedAsked=true;
+  var b=ge('speed-btn');b.disabled=true;b.textContent='Mitataan\u2026';
+  fetch('/api/speedtest',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+  .then(function(r){if(!r.ok&&r.status!==409)throw new Error(r.status);})
+  .catch(function(e){b.disabled=false;b.textContent='Mittaa';alert('Mittaus ei k\u00e4ynnistynyt: '+e.message);});
+}
 var devNames={};
 // Laitteen oma nimi MAC-osoitteen tilalla, osoite n\u00e4kyy viem\u00e4ll\u00e4 hiiri p\u00e4\u00e4lle
 function devLabel(mac){
@@ -1717,7 +1730,7 @@ renderAlerts(alerts.slice().reverse());
 if(location.protocol==='http:'||location.protocol==='https:')connect();
 else{setConn('offline');ge('conn-label').textContent='Staattinen tiedosto';}
 // HTML:n onclick-käsittelijät näkevät vain globaalit funktiot
-Object.assign(window,{toggleTheme,openSettings,closeSettings,saveSettings,openModal,closeModal,startPcap,scanDevice,trustDevice,renameDevice,loadHistory,resolveIncident,resolveAll});
+Object.assign(window,{runSpeedTest,toggleTheme,openSettings,closeSettings,saveSettings,openModal,closeModal,startPcap,scanDevice,trustDevice,renameDevice,loadHistory,resolveIncident,resolveAll});
 })();
 ");
             return sb.ToString();

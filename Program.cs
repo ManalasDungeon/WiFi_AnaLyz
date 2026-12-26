@@ -120,7 +120,7 @@ namespace WifiAnalyzerPro
             // tuoretta dataa eikä aina viimeistä Push()-kutsun snapshotia.
             using var webDashboard   = new WebDashboard(cfg,
                 () => engine.BuildDashboardData(engine.GetAnalysisSnapshot(), speedMonitor.GetLatest()));
-            webDashboard.ConnectTo(engine);
+            webDashboard.ConnectTo(engine, speedMonitor);
 
             string   lastMsg      = "";
             DateTime lastMsgUntil = DateTime.MinValue;
@@ -161,8 +161,6 @@ namespace WifiAnalyzerPro
                 engine.Start();
                 string saveDir = string.IsNullOrWhiteSpace(cfg.SaveDirectory) ? "." : cfg.SaveDirectory;
                 engine.LoadHistoryFromReport(Path.Combine(saveDir, "wifi_data.json"));
-                // KORJAUS: Käytetään Start(gwIp, cfg) -versiota — aiempi Start(gwIp, url)
-                // ohitti SpeedTestIntervalMinutes-konfiguraation kokonaan ([Obsolete]-versio).
                 speedMonitor.Start(gwIp, cfg);
                 deviceScanner.StartMdnsListener();
                 webDashboard.Start();
