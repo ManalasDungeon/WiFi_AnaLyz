@@ -43,9 +43,20 @@ namespace WifiAnalyzerPro
         private static readonly double[] KnownC2Intervals = { 15, 30, 60, 120, 300, 600, 900, 1800 };
         private const double IntervalTolerance = 0.15; // ±15 %
 
-        // Avain: "srcMac|domain" → aikaleimajono (ring buffer)
-        private readonly ConcurrentDictionary<string,
-            Queue<DateTime>> _timestamps = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>
+        /// Verkkosivu tekee samaan palveluun monta hakua peräkkäin. Näin lähekkäiset haut ovat yksi
+        /// yhteydenotto, muuten yksi sivulataus näyttäisi säännölliseltä liikenteeltä.
+        /// </summary>
+        private static readonly TimeSpan BurstGap = TimeSpan.FromSeconds(10);
+
+        private sealed class Contacts
+        {
+            public readonly Queue<DateTime> Starts = new();
+            public DateTime LastSeen;
+        }
+
+        // Avain: "srcMac|domain" → yhteydenottojen alkuhetket
+        private readonly ConcurrentDictionary<string, Contacts> _timestamps = new(StringComparer.OrdinalIgnoreCase);
 
         private readonly ConcurrentDictionary<string, DateTime> _lastAlerted =
             new(StringComparer.OrdinalIgnoreCase);
@@ -71,18 +82,24 @@ namespace WifiAnalyzerPro
         /// Kirjaa DNS-kysely. Kutsutaan joka kerta kun laite tekee DNS-hakua.
         /// Laukaisee BeaconingDetected-tapahtuman jos säännöllinen rytmi tunnistetaan.
         /// </summary>
-        public void RecordQuery(string srcMac, string domain)
+        public void RecordQuery(string srcMac, string domain) => RecordQuery(srcMac, domain, DateTime.Now);
+
+        internal void RecordQuery(string srcMac, string domain, DateTime now)
         {
             if (string.IsNullOrEmpty(srcMac) || string.IsNullOrEmpty(domain)) return;
 
             // Normalisoi: käytetään root-domaineja jotta subdomain-rotaatio ei hajauta
             string apex = GetApexDomain(domain);
             string key  = $"{srcMac}|{apex}";
-            var now     = DateTime.Now;
 
-            var q = _timestamps.GetOrAdd(key, _ => new Queue<DateTime>());
-            lock (q)
+            var contacts = _timestamps.GetOrAdd(key, _ => new Contacts());
+            lock (contacts)
             {
+                bool sameBurst = now - contacts.LastSeen < BurstGap;
+                contacts.LastSeen = now;
+                if (sameBurst) return;
+
+                var q = contacts.Starts;
                 q.Enqueue(now);
 
                 // Siivoa ikkuna
@@ -168,7 +185,7 @@ namespace WifiAnalyzerPro
             foreach (var kv in _timestamps)
             {
                 lock (kv.Value)
-                    if (kv.Value.Count == 0 || kv.Value.Peek() < cutoff)
+                    if (kv.Value.LastSeen < cutoff)
                         _timestamps.TryRemove(kv.Key, out _);
             }
         }
