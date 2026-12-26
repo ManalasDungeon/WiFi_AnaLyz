@@ -417,10 +417,76 @@ namespace WifiAnalyzerPro.Tests
             => Assert.Equal(1, Alerts(Enumerable.Range(0, 9).SelectMany(i => new[] { i * 60.0, i * 60 + 0.1, i * 60 + 0.4 })));
     }
 
+    public class ArpConflictTests
+    {
+        private const string Ip = "192.168.1.100", Gateway = "192.168.1.1";
+        private const string Wifi = "02:00:00:00:00:01", Wired = "02:00:00:00:00:02";
+        private readonly ArpPoisoningDetector _detector = new() { AlertCooldown = TimeSpan.Zero };
+        private readonly List<ArpPoisoningAlert> _alerts = new();
+
+        public ArpConflictTests()
+        {
+            _detector.SetGateway(Gateway, "");
+            _detector.ArpPoisoningDetected += _alerts.Add;
+        }
+
+        private void Packet(string mac, string ip = Ip) => _detector.RecordArpPacket(mac, ip, "192.168.1.50", false);
+        private void Cache(string mac, string ip = Ip)  => _detector.RecordCache(new() { (ip, mac) });
+
+        /// <summary>Televisio vaihtaa Wi-Fistä kaapeliin, ja Windows muistaa vanhan osoitteen vielä hetken.</summary>
+        [Fact]
+        public void OneChange_WithOutdatedWindowsCache_IsNotConflict()
+        {
+            Cache(Wifi); Packet(Wifi);
+            Packet(Wired);
+            Cache(Wifi); Cache(Wifi);
+            Packet(Wired);
+            Cache(Wired);
+            Assert.Empty(_alerts);
+        }
+
+        [Fact]
+        public void TwoDevicesTakingTurns_IsConflict()
+        {
+            Packet(Wifi); Packet(Wired); Packet(Wifi);
+            Assert.False(Assert.Single(_alerts).IsGatewaySpoofing);
+        }
+
+        [Fact]
+        public void CacheChangingBackAndForth_IsConflict()
+        {
+            Cache(Wifi); Cache(Wired); Cache(Wifi);
+            Assert.Single(_alerts);
+        }
+
+        [Fact]
+        public void ForgedGateway_IsReportedAsLongAsItStaysInCache()
+        {
+            Cache(Wifi, Gateway); Cache(Wired, Gateway); Cache(Wired, Gateway);
+            Assert.Equal(2, _alerts.Count);
+            Assert.True(_alerts.TrueForAll(a => a.IsGatewaySpoofing));
+        }
+    }
+
     public class DeviceLimitTests : IDisposable
     {
         private readonly string _dir = Directory.CreateTempSubdirectory("wifidev_").FullName;
         public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+
+        [Fact]
+        public void TwoDevicesWithSameAddress_IsWarningNotAttack()
+        {
+            using var engine = new WifiAnalyzerEngine(new WifiConfig { SaveDirectory = _dir, EnableLongTermExport = false });
+            var sensor = new FakeSensor();
+            var mgr = new SensorManager(); mgr.Add(sensor);
+            engine.AttachSensorEvents(mgr);
+            foreach (string mac in new[] { "AC:F1:08:00:00:01", "B4:B2:91:00:00:02", "AC:F1:08:00:00:01" })
+                sensor.Arp(mac, "192.168.1.100");
+            var alert = engine.GetAlerts().Single(a => a.Type == "AddressConflict");
+            Assert.Equal(2, alert.Severity);
+            Assert.Contains("B4:B2:91:00:00:02", alert.Message);
+            Assert.False(engine.GetAlerts().Exists(a => a.Type == "ArpPoisoning"));
+        }
 
         [Fact]
         public void ForgedAddresses_DoNotFillDatabaseOrHistory()

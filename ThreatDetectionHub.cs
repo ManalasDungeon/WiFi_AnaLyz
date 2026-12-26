@@ -369,8 +369,11 @@ namespace WifiAnalyzerPro
             {
                 _arpAlerts.Enqueue(alert);
                 int sev = alert.IsGatewaySpoofing ? 3 : 2;
-                _alerts.Add("ArpPoisoning", alert.AttackerMac, alert.Detail);
-                _alertDispatcher?.SendAsync(L.T("type_ArpPoisoning"), alert.AttackerMac, alert.Detail, sev);
+                string type = alert.IsAddressConflict ? "AddressConflict" : "ArpPoisoning";
+                if (alert.IsAddressConflict)
+                    alert.Detail = L.F("msg_address_conflict", WithVendor(alert.OriginalMac), WithVendor(alert.SpoofedMac), alert.VictimIp);
+                _alerts.Add(type, alert.AttackerMac, alert.Detail, severity: sev);
+                _alertDispatcher?.SendAsync(L.T("type_" + type), alert.AttackerMac, alert.Detail, sev);
                 _correlator.AddIndicator(alert.AttackerMac, ThreatIndicator.ArpPoisoning,
                     _oui.Lookup(alert.AttackerMac));
                 if (sev == 3)
@@ -388,6 +391,12 @@ namespace WifiAnalyzerPro
                     _enforcer.TryBlock(alert.MacAddress, L.F("block_correlated", string.Join("+", alert.Indicators)),
                         spoofable: !ThreatWeights.IsSeriousWithoutSpoofable(alert.Indicators));
             };
+        }
+
+        private string WithVendor(string mac)
+        {
+            string vendor = _oui.Lookup(mac);
+            return vendor == "Unknown" ? mac : $"{mac} ({vendor})";
         }
 
         private const int MaxNewDeviceAlerts = 30;

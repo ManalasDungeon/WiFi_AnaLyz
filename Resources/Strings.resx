@@ -143,6 +143,7 @@
   <data name="mail_target" xml:space="preserve"><value>Kohde</value></data>
   <data name="malicious" xml:space="preserve"><value>Haitallinen</value></data>
   <data name="max_folder_mb" xml:space="preserve"><value>Maks. hakemistokoko (Mt)</value></data>
+  <data name="msg_address_conflict" xml:space="preserve"><value>{0} ja {1} käyttävät molemmat osoitetta {2}. Usein sama laite kaapelilla ja Wi-Fillä tai päällekkäinen kiinteä osoite.</value></data>
   <data name="msg_arp_conflict" xml:space="preserve"><value>ARP-ristiriita: {0} ja {1} väittävät molemmat osoitetta {2}</value></data>
   <data name="msg_arp_flood" xml:space="preserve"><value>GratuitousARP-tulva: {0} lähetti {1} grARP:ia 30 s aikana — todennäköinen arpspoof/ettercap</value></data>
   <data name="msg_arp_gateway" xml:space="preserve"><value>GATEWAY SPOOFING: {0} oikea MAC {1} → nyt {2} — MitM mahdollinen! (Jos vaihdoit reitittimen, käynnistä ohjelma uudelleen.)</value></data>
@@ -332,6 +333,7 @@
   <data name="trust" xml:space="preserve"><value>Luota</value></data>
   <data name="trusted" xml:space="preserve"><value>Luotettu</value></data>
   <data name="type" xml:space="preserve"><value>Tyyppi</value></data>
+  <data name="type_AddressConflict" xml:space="preserve"><value>Sama osoite kahdella laitteella</value></data>
   <data name="type_Anomaly_ARP_SWEEP" xml:space="preserve"><value>ARP-skannaus</value></data>
   <data name="type_Anomaly_DATA_EXFIL" xml:space="preserve"><value>Suuri siirto yöllä</value></data>
   <data name="type_Anomaly_DNS_EXPLOSION" xml:space="preserve"><value>DNS-tulva</value></data>
