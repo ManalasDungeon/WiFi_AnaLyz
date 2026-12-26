@@ -21,7 +21,9 @@ function WaitFor([scriptblock]$condition, [int]$seconds) {
 try {
     '{ "DashboardToken": "ci-tunnus", "MinScanIntervalSeconds": 17, "OtxApiKey": "ci-avain" }' |
         Set-Content (Join-Path $repo 'wifi_config.json') -Encoding utf8
-    & (Join-Path $repo 'scripts/install-service.ps1')
+    # Samalla tavalla kuin ohjeessa: Windowsin oma PowerShell 5.1
+    powershell -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\install-service.ps1')
+    Check ($LASTEXITCODE -eq 0) 'asennus onnistui'
 
     Check (WaitFor { (Status '/api/data' 'ci-tunnus') -eq 200 } 60) 'dashboard vastaa tunnuksella'
     Check ((Status '/api/data' '') -eq 401) 'ilman tunnusta ei paase sisaan'
@@ -47,7 +49,9 @@ try {
     Check (WaitFor { (Status '/api/data' 'ci-tunnus') -eq 200 } 60) 'paivitys sailyttaa asetukset'
 
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    & (Join-Path $repo 'scripts/uninstall-service.ps1')
+    powershell -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\uninstall-service.ps1') -RemoveFiles
+    Check ($LASTEXITCODE -eq 0) 'poisto onnistui'
+    Check (-not (Test-Path $dir)) 'tiedostot poistuivat'
     Check ($watch.Elapsed.TotalSeconds -lt 20) "palvelu sammuu nopeasti ($([int]$watch.Elapsed.TotalSeconds) s)"
     Check (-not (Get-Service WifiAnalyzerPro -ErrorAction SilentlyContinue)) 'palvelu poistui'
 }
